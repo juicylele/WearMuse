@@ -1,6 +1,5 @@
 // Pure data helpers; also used by the offline tests.
 const CATEGORY_LABELS = {Top:'上装', Bottom:'下装', Dress:'连衣裙', Outerwear:'外套', Shoes:'鞋子', Accessory:'配饰', Other:'其他'};
-const CATEGORIES = Object.keys(CATEGORY_LABELS);
 function stringValue(v) { return Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v); }
 function safeName(s) { return s.trim().replace(/[\\/:*?"<>|#^\[\]\x00-\x1f]/g, '-').replace(/^\.+|\.+$/g, '').slice(0, 100).trim() || 'Item'; }
 function toNote(item) {
@@ -8,8 +7,33 @@ function toNote(item) {
   return ['---', 'type: clothing', ...fields.map(k => `${k}: ${JSON.stringify(stringValue(item[k]))}`), '---', '', ''].join('\n');
 }
 function matches(item, query, category) {
-  return (!category || item.category === category) && [item.name,item.category,CATEGORY_LABELS[item.category],item.color,item.season,item.style,item.notes].map(stringValue).join(' ').toLowerCase().includes(query.toLowerCase().trim());
+  return (!category || item.category === category) && [item.name,item.category,categoryLabel(item.category),item.color,item.season,item.style,item.notes].map(stringValue).join(' ').toLowerCase().includes(query.toLowerCase().trim());
 }
 function makeContext(items) {
   return JSON.stringify({schema: 'wearmuse/v1', instruction: 'Recommend outfits using only listed items; image paths are vault-relative references, not image bytes.', items: items.map(({path,name,category,color,season,style,image,notes}) => ({path,name,category,color,season,style,image,notes}))}, null, 2);
+}
+
+function categoryLabel(value) {
+  return Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, value) ? CATEGORY_LABELS[value] : value;
+}
+
+function tags(value) {
+  return stringValue(value).split(/[,，、/]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function optionsFor(items, key) {
+  return [...new Set(items.flatMap(item => tags(item[key])))].sort((a,b) => a.localeCompare(b, 'zh'));
+}
+
+function selectItems(items, state) {
+  const selected = items.filter(item =>
+    matches(item, state.query, '') &&
+    (!state.category || categoryLabel(item.category) === state.category) &&
+    (!state.color || tags(item.color).includes(state.color)) &&
+    (!state.season || tags(item.season).includes(state.season))
+  );
+  return selected.sort((a,b) => {
+    if (state.sort === 'recent') return b.file.stat.ctime - a.file.stat.ctime;
+    return a.name.localeCompare(b.name, 'zh', {numeric:true});
+  });
 }

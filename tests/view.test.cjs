@@ -1,0 +1,112 @@
+// Exercise the same view classes as the plugin, without a user's vault.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+
+class Element {
+  children = [];
+  dataset = {};
+  attrs = {};
+  classList = { toggle: (key, flag) => {this[key] = flag;} };
+  createEl(tag, opts = {}) {
+    const el = new Element();
+    Object.assign(el, {tag, cls:opts.cls, text:opts.text, attrs:opts.attr || {}});
+    this.children.push(el);
+    return el;
+  }
+  createSpan(o) {return this.createEl('span',o);}
+  createDiv(o) {return this.createEl('div',o);}
+  empty() {this.children=[];}
+  setAttribute(k,v) {this.attrs[k]=v;}
+  setText(t) {this.text=t;}
+  addClass() {}
+  scrollIntoView() {}
+  focus() {}
+  find(cls) {
+    if (this.cls?.split(' ').includes(cls)) return this;
+    for (const c of this.children) {
+      const result = c.find(cls);
+      if (result) return result;
+    }
+  }
+}
+
+function setup() {
+  const app = {vault:{getAbstractFileByPath:()=>null}};
+  const modals = [];
+  const obsidian = {
+    ItemView:class {app=app;contentEl=new Element();},
+    Modal:class {
+      modalEl=new Element();contentEl=new Element();titleEl=new Element();
+      constructor(app) {this.app=app;}
+      open() {modals.push(this);this.onOpen();}
+      close() {this.onClose();modals.pop();}
+    },
+    TFile:class {}, Notice:class {}, setIcon:()=>{}
+  };
+  const src = ['model','ui'].map(file=>fs.readFileSync('src/'+file+'.js','utf8')).join('\n');
+  const View = vm.runInNewContext(src+'\nClosetView', {require:()=>obsidian});
+  const items = [
+    {file:{stat:{ctime:2}},name:'毛衣',category:'Top',color:'黑色',season:'秋季',image:'missing.png'},
+    {file:{stat:{ctime:1}},name:'裙子',category:'下装',color:'米色',season:'夏季'}
+  ];
+  const plugin={app,items:()=>items};
+  return {view:new View({},plugin),items,plugin,modals};
+}
+
+test('view filters, clears, switches layout and handles deleted categories', async()=>{
+  const {view,items}=setup();
+  await view.onOpen();
+  assert.equal(view.grid.children.length,2);
+  assert.ok(view.grid.find('wm-placeholder'));
+  view.tabs.children[1].onclick();
+  assert.equal(view.grid.children.length,1);
+  view.input.value='裙子';
+  view.input.oninput();
+  assert.ok(view.grid.find('wm-empty'));
+  view.resetButton.onclick();
+  assert.equal(view.grid.children.length,2);
+  view.layout.onclick();
+  assert.equal(view.grid['wm-list'],true);
+  view.tabs.children[1].onclick();
+  items.shift();
+  view.refresh();
+  assert.equal(view.criteria.category,'');
+  assert.equal(view.grid.children.length,1);
+  await view.onClose();
+  view.refresh();
+  assert.equal(view.contentEl.children.length,0);
+});
+
+test('card opens details and native note action targets original file', async()=>{
+  const {view,plugin,items,modals}=setup();
+  let opened;
+  plugin.app.workspace={getLeaf:()=>({openFile:file=>{opened=file;}})};
+  await view.onOpen();
+  view.grid.children[0].onclick();
+  assert.equal(modals[0].titleEl.text,'毛衣');
+  await modals[0].contentEl.find('wm-full').onclick();
+  assert.equal(opened,items[0].file);
+  assert.equal(modals.length,0);
+});
+
+test('new item and export actions use the plugin without changing the data schema', async()=>{
+  const {view,plugin,modals}=setup();
+  let saved, exported;
+  plugin.createItem=async i=>{saved=i;};
+  plugin.exportContext=async()=>{exported=true;};
+  await view.onOpen();
+  view.contentEl.find('wm-add').onclick();
+  const form=modals[0].contentEl.find('wm-form');
+  for(const field of form.children.filter(c=>c.cls?.startsWith('wm-field'))) {
+    const input=field.children[0];
+    if (!input.value) input.value='';
+  }
+  form.find('wm-field-name').children[0].value='  背心  ';
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(saved.name,'背心');
+  assert.equal(saved.category,'Top');
+  view.contentEl.find('wm-export').onclick();
+  assert.equal(exported,true);
+});

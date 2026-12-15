@@ -1,8 +1,276 @@
-.wearmuse-root .wearmuse-toolbar {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;}
-.wearmuse-root .wearmuse-toolbar input {flex:1;min-width:130px;}
-.wearmuse-root .wearmuse-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:12px;}
-.wearmuse-root .wearmuse-card {display:flex;flex-direction:column;align-items:stretch;text-align:left;height:auto;min-width:0;white-space:normal;padding:8px;gap:6px;background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:10px;}
-.wearmuse-root .wearmuse-card img,.wearmuse-root .wearmuse-placeholder {width:100%;aspect-ratio:3/4;object-fit:contain;border-radius:6px;background:var(--background-primary);}
-.wearmuse-root .wearmuse-placeholder {display:grid;place-items:center;color:var(--text-muted);}
-.wearmuse-root .wearmuse-card small {color:var(--text-muted);overflow-wrap:anywhere;}
-.wearmuse-root .wearmuse-card strong {overflow-wrap:anywhere;}
+/* Warm paper, slate green and a small vermilion seal. All rules stay in the view. */
+.wearmuse-root, .wearmuse-modal {
+  --wm-paper: #fcfbf8;
+  --wm-panel: #f0eee9;
+  --wm-ink: #282c27;
+  --wm-muted: #716f67;
+  --wm-rule: #e5e3db;
+  --wm-leaf: #485c4c;
+  --wm-contrast: #fff;
+  --wm-tint: #e9eee6;
+  color: var(--wm-ink);
+  background: var(--wm-paper);
+  font-family: var(--font-interface, system-ui, sans-serif);
+}
+.theme-dark :is(.wearmuse-root, .wearmuse-modal) {
+  --wm-paper: #222521;
+  --wm-panel: #30352e;
+  --wm-ink: #f2f0e9;
+  --wm-muted: #b6b8ae;
+  --wm-rule: #42463e;
+  --wm-leaf: #b5cbb2;
+  --wm-contrast: #202a21;
+  --wm-tint: #323d32;
+}
+.view-content.wearmuse-root, .wearmuse-root {
+  padding: 0;
+  container-type: inline-size;
+  overflow: auto;
+}
+.wm-page {
+  max-width: 1330px;
+  margin: 0 auto;
+  padding: 32px clamp(16px, 4.3cqw, 56px) calc(40px + env(safe-area-inset-bottom, 0px));
+}
+:is(.wearmuse-root, .wearmuse-modal) [hidden] {display: none !important;}
+:is(.wearmuse-root, .wearmuse-modal) :is(button, select, input, textarea, div, span, label) {box-sizing: border-box;}
+:is(.wearmuse-root, .wearmuse-modal) svg {display: block; width: 18px; height: 18px; stroke-width: 1.65;}
+:is(.wearmuse-root, .wearmuse-modal) button:is(.wm-action, .wm-card) {
+  appearance: none;
+  box-shadow: none;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+  margin: 0;
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 14px;
+  color: inherit;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+}
+:is(.wearmuse-root, .wearmuse-modal) button.wm-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  min-width: 40px;
+  white-space: nowrap;
+  gap: 7px;
+  padding: 0 10px;
+}
+:is(.wearmuse-root, .wearmuse-modal) button.wm-primary {
+  color: var(--wm-contrast);
+  background: var(--wm-leaf);
+  padding: 0 16px;
+  border-radius: 5px;
+  font-weight: 500;
+}
+:is(.wearmuse-root, .wearmuse-modal) :is(button,select):focus-visible,
+.wearmuse-modal .wm-upload:focus-within {
+  outline: 2px solid var(--wm-leaf);
+  outline-offset: 2px;
+}
+.wm-head, .wm-tools, .wm-filters, .wm-bar, .wm-tabs {display: flex; align-items: center; gap: 12px;}
+.wm-head {margin-bottom: 26px;}
+.wearmuse-root .wm-title {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 auto 0 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+  font-size: 31px;
+  letter-spacing: -.9px;
+  line-height: 1.2;
+}
+.wm-seal {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  font: 500 20px/1 'Songti SC', 'Noto Serif CJK SC', serif;
+  background: #a34e39;
+  color: #fff9ed;
+  border-radius: 4px 3px 5px 2px;
+  transform: rotate(-3deg);
+}
+.wm-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 13px;
+  border-radius: 5px;
+  background: var(--wm-panel);
+  color: var(--wm-muted);
+}
+.wm-search:focus-within {box-shadow: 0 0 0 1px var(--wm-leaf);}
+.wearmuse-root .wm-search input[type=search] {
+  font-size: 14px;
+  font-family: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  height: 100%;
+  color: var(--wm-ink);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  outline: 0;
+  appearance: none;
+}
+.wm-search input::placeholder, .wm-field :is(input,textarea)::placeholder {color: var(--wm-muted); opacity: 1;}
+.wearmuse-root button.wm-filter {border: 1px solid var(--wm-rule); padding-inline: 14px; min-height: 42px;}
+.wearmuse-root button.wm-filter:is(.wm-on, [aria-expanded=true]) {background: var(--wm-tint); color: var(--wm-leaf);}
+.wm-filter.wm-on::after {content:''; width: 6px; height: 6px; background: currentColor; border-radius: 50%;}
+.wm-filters {padding-top: 12px;}
+.wm-filters select {flex: 1; min-width: 0;}
+.wm-tabs {
+  gap: clamp(20px, 3.4cqw, 36px);
+  margin-top: 14px;
+  border-bottom: 1px solid var(--wm-rule);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.wearmuse-root button.wm-tab {
+  flex: none;
+  min-height: 45px;
+  padding: 0;
+  color: var(--wm-muted);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.wm-tabs button.wm-tab[aria-pressed=true] {border-color: var(--wm-leaf); color: var(--wm-leaf); font-weight: 600;}
+.wm-tabs button.wm-tab:focus-visible {outline-offset: -2px;}
+.wm-bar {gap: 8px; min-height: 57px; color: var(--wm-muted); font-size: 13px;}
+.wm-bar select {margin-left: auto;}
+.wearmuse-root .wm-bar button {min-width: 32px; padding: 0 4px;}
+.wearmuse-root .wm-bar button.wm-clear {font-size: 12px; color: var(--wm-leaf); text-decoration: underline;}
+.wearmuse-root .wm-bar select {
+  appearance: auto;
+  padding: 0;
+  width: auto;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  height: 40px;
+}
+.wearmuse-root select option {background: var(--wm-paper); color: var(--wm-ink);}
+.wm-grid {display: grid; grid-template-columns: repeat(auto-fill,minmax(180px,1fr)); gap: 26px 20px;}
+.wearmuse-root button.wm-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+  gap: 0;
+}
+.wm-photo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--wm-panel);
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 5px;
+}
+.wm-photo img {position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;}
+.wm-placeholder {display: grid; place-items: center; gap: 9px; color: var(--wm-muted); font-size: 12px;}
+.wm-placeholder svg {width: 26px; height: 26px; stroke-width: 1.3;}
+.wm-caption {min-width: 0; padding-top: 11px; line-height: 1.5;}
+.wm-caption :is(strong,small) {display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+.wm-caption strong {font-size: 14px; font-weight: 500; letter-spacing: .025em;}
+.wm-caption small {margin-top: 3px; font-size: 12px; color: var(--wm-muted);}
+.wm-grid.wm-list {display: block;}
+.wm-list button.wm-card {flex-direction: row; width: 100%; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--wm-rule);}
+.wm-list .wm-photo {flex: 0 0 76px; width: 76px;}
+.wm-list .wm-caption {padding: 0;}
+.wm-empty {grid-column: 1/-1; text-align: center; padding: 54px 8px;}
+.wm-empty svg {width: 36px; height: 36px; margin: 0 auto 18px; color: var(--wm-leaf);}
+.wm-empty button svg {width: 18px; height: 18px; margin: 0; color: inherit;}
+.wm-empty p {font-size: 13px; color: var(--wm-muted); margin: 8px 0 20px;}
+@media (hover:hover) {
+  .wearmuse-root button.wm-action:not(.wm-primary):hover {color: var(--wm-leaf); background: var(--wm-tint);}
+  .wm-card:hover .wm-photo {box-shadow: 0 0 0 1px var(--wm-leaf);}
+  .wm-card:hover .wm-caption strong {color: var(--wm-leaf);}
+  :is(.wearmuse-root, .wearmuse-modal) button.wm-primary:hover {filter: brightness(1.1);}
+}
+@container (max-width: 628px) {
+  .wm-page {padding-top: 21px;}
+  .wm-head {gap: 6px; margin-bottom: 19px;}
+  .wearmuse-root .wm-title {font-size: 26px; gap: 9px;}
+  .wm-seal {width: 25px; height: 25px; font-size: 17px;}
+  .wearmuse-root .wm-head button.wm-export span:last-child {display: none;}
+  .wearmuse-root .wm-head button.wm-add {font-size: 13px; padding-inline: 12px;}
+  .wm-grid {grid-template-columns: repeat(2,minmax(0,1fr)); gap: 21px 12px;}
+  .wm-bar {min-height: 49px; font-size: 12px;}
+  .wm-tabs {margin-top: 9px; scrollbar-width: none;}
+  .wm-tabs::-webkit-scrollbar {display: none;}
+  .wm-tools {gap: 9px;}
+  .wm-caption {padding-top: 8px;}
+  .wm-caption small {margin-top: 2px;}
+}
+@container (max-width: 355px) {
+  .wearmuse-root button:is(.wm-add,.wm-filter) span:last-child {display: none;}
+  .wearmuse-root button:is(.wm-add,.wm-filter) {padding-inline: 8px;}
+  .wm-bar {gap: 3px;}
+  .wm-bar button.wm-clear {padding: 0;}
+}
+@container (max-width: 285px) {
+  .wm-grid {grid-template-columns: minmax(0,1fr);}
+  .wm-head,.wm-bar {flex-wrap: wrap;}
+  .wm-head .wm-title {font-size: 20px;}
+}
+
+/* Detail and entry dialogs share the same treatment as the collection. */
+.modal.wearmuse-modal {
+  max-width: min(460px, 95vw);
+  background: var(--wm-paper);
+  color: var(--wm-ink);
+  padding: 24px;
+  border-radius: 12px;
+  border: 1px solid var(--wm-rule);
+}
+.wearmuse-modal .modal-title {color: inherit; font-size: 18px; font-weight: 500; overflow-wrap: anywhere;}
+.wearmuse-modal .wm-photo {aspect-ratio: auto; height: min(34vh, 280px); margin-bottom: 10px;}
+.wm-detail-row {display: grid; grid-template-columns: 68px minmax(0,1fr); padding: 11px 0; border-bottom: 1px solid var(--wm-rule); font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap;}
+.wm-detail-row span:first-child {color: var(--wm-muted);}
+.wearmuse-modal button.wm-full {width: 100%; min-height: 44px; margin-top: 20px;}
+.wm-form {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px;}
+.wm-field {display: grid; font-size: 13px; gap: 6px; color: var(--wm-muted); min-width: 0;}
+.wm-upload, .wm-field-name, .wm-field-notes, .wm-form button.wm-full {grid-column: 1/-1;}
+.wm-form button.wm-full {margin-top: 2px;}
+.wearmuse-modal .wm-field :is(input,select,textarea), .wearmuse-root .wm-filters select {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 14px;
+  background: var(--wm-paper);
+  color: var(--wm-ink);
+  border: 1px solid var(--wm-rule);
+  border-radius: 5px;
+  box-shadow: none;
+  appearance: auto;
+}
+.wearmuse-modal .wm-field textarea {padding-block: 9px; height: 65px; resize: vertical;}
+.wearmuse-modal .wm-field :focus {border-color: var(--wm-leaf);}
+.wm-upload {display: flex; position: relative; align-items: center; justify-content: space-evenly; height: min(145px,20vh); border-radius: 5px; background: var(--wm-panel);}
+.wm-upload input[type=file] {position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;}
+.wm-upload img {max-width: 55%; height: 100%; object-fit: contain;}
+@media (max-width: 540px) {
+  .modal.wearmuse-modal {padding: 19px;}
+  .wearmuse-root .wm-search input[type=search], .wearmuse-modal .wm-field :is(input,select,textarea) {font-size: 16px;}
+}
