@@ -210,3 +210,91 @@ test('edit a legacy item, then clear only the requested property',async()=>{
   assert.deepEqual(fm,{type:'clothing',name:'毛衣',image:'a.png',tags:['自定义'],notes:'并发修改',
     purchaseDate:'2026-11-01',material:'羊毛',fit:'宽松'});
 });
+
+function option(field, name) {
+  return field.children.flatMap(el=>el.children).find(el=>el.attrs.title===name);
+}
+
+test('new item exposes actual color swatches, toggles and saves multiple selections', async()=>{
+  const {view,plugin,modals}=setup();
+  let saved;
+  plugin.createItem=async item=>{saved=item;};
+  await view.onOpen();
+  view.contentEl.find('wm-add').onclick();
+  const form=modals[0].contentEl.find('wm-form');
+  form.find('wm-field-name').children[0].value='条纹背心';
+  const color=form.find('wm-field-color');
+  assert.ok(color.find('wm-custom-input').hidden);
+  const palette=color.find('wm-choices').children;
+  assert.equal(palette.length,20);
+  const css=fs.readFileSync('styles.css','utf8');
+  for(const swatch of palette){
+    assert.equal(swatch.attrs.type,'button');
+    assert.equal(swatch.attrs['aria-pressed'],'false');
+    const tone=swatch.find('wm-swatch').cls.split(' ')[1];
+    assert.ok(css.includes('.'+tone+' {background:'),tone);
+  }
+  for(const name of ['黑色','米白色','鼠尾草绿','鼠尾草绿']) option(color,name).onclick();
+  assert.equal(option(color,'鼠尾草绿').attrs['aria-pressed'],'false');
+  assert.equal(option(color,'黑色').attrs['aria-pressed'],'true');
+  assert.equal(color.find('wm-choice-status').text,'黑色、米白色');
+  const season=form.find('wm-field-season');
+  option(season,'春季').onclick();
+  option(season,'秋季').onclick();
+  option(form.find('wm-field-style'),'通勤').onclick();
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(saved.color,'黑色、米白色');
+  assert.equal(saved.season,'春季、秋季');
+  assert.equal(saved.style,'通勤');
+});
+
+test('custom input handles IME, duplicates, pending text on save and cancellation',async()=>{
+  const {view,plugin,modals}=setup();
+  let saved;
+  plugin.createItem=async item=>{saved=item;};
+  await view.onOpen();
+  view.contentEl.find('wm-add').onclick();
+  const form=modals[0].contentEl.find('wm-form');
+  form.find('wm-field-name').children[0].value='围巾';
+  const color=form.find('wm-field-color');
+  const input=color.find('wm-custom-input').children[0];
+  color.find('wm-custom-toggle').onclick();
+  input.value='烟粉、烟粉、白色';
+  input.onkeydown({key:'Enter',isComposing:true});
+  assert.ok(!color.find('wm-custom-input').hidden);
+  input.onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});
+  assert.equal(color.find('wm-choice-status').text,'烟粉、白色');
+  assert.equal(color.find('wm-extra-choices').children.length,1);
+  option(color,'白色').onclick();
+  color.find('wm-custom-toggle').onclick();
+  input.value='待取消';
+  input.onkeydown({key:'Escape',preventDefault(){},stopPropagation(){}});
+  color.find('wm-custom-toggle').onclick();
+  input.value=' 月白 ';
+  assert.ok(!saved);
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(saved.color,'烟粉、月白');
+  assert.equal(saved.season,'');
+  assert.equal(saved.style,'');
+});
+
+test('editing shows existing choices and only patches changed properties',async()=>{
+  const {view,plugin,modals,items}=setup();
+  const fm={type:'clothing',color:['黑色','月白'],season:['春季','秋季'],price:0,brand:'自定义'};
+  Object.assign(items[0],{color:'黑色, 月白',season:'春季, 秋季',price:0});
+  plugin.app.fileManager={processFrontMatter:async(file,cb)=>cb(fm)};
+  await view.onOpen();
+  view.grid.children[0].onclick();
+  const detail=modals[0].contentEl;
+  for(const name of ['月白','黑色']){
+    detail.find('wm-edit-details').onclick();
+    const form=modals[1].contentEl.find('wm-edit-form');
+    const color=form.find('wm-field-color');
+    assert.equal(option(color,name).attrs['aria-pressed'],'true');
+    option(color,name).onclick();
+    await form.onsubmit({preventDefault(){}});
+    assert.equal(modals.length,1);
+    if(name==='月白') assert.equal(fm.color,'黑色');
+  }
+  assert.deepEqual(fm,{type:'clothing',season:['春季','秋季'],price:0,brand:'自定义'});
+});

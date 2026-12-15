@@ -1,7 +1,7 @@
 {
   "id": "wearmuse",
   "name": "WearMuse",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minAppVersion": "1.5.0",
   "description": "用 Markdown 管理衣物和照片，浏览、搜索、筛选单品，导出供 AI 搭配使用的衣柜清单。",
   "author": "Yue",

@@ -57,7 +57,7 @@
   padding:0 18px;
   font-weight:600;
 }
-:is(.wearmuse-root,.wearmuse-modal) :is(button,select):focus-visible, .wm-upload:focus-within {
+:is(.wearmuse-root,.wearmuse-modal) :is(button,select):focus-visible, .wm-upload:has(input:focus-visible) {
   outline:2px solid var(--wm-ink);
   outline-offset:-2px;
 }
@@ -198,6 +198,12 @@
 .wm-tone-beige {background:#dfcfb6;}
 .wm-tone-green {background:#4c6650;}
 .wm-tone-light-gray {background:#d3d3d3;}
+.wm-tone-pink {background:#e1a8ae;}
+.wm-tone-red {background:#b53a36;}
+.wm-tone-orange {background:#d48648;}
+.wm-tone-yellow {background:#e0bf63;}
+.wm-tone-purple {background:#8e779e;}
+.wm-tone-light-blue {background:#adc4d4;}
 .wm-extra {display:none;}
 .wm-grid.wm-list {display:block;}
 .wm-list button.wm-card {flex-direction:row;align-items:center;gap:18px;padding:12px 0;border-bottom:1px solid var(--wm-rule);}
@@ -282,10 +288,21 @@
 .wm-detail-row {display: grid; grid-template-columns: 68px minmax(0,1fr); padding: 11px 0; border-bottom: 1px solid var(--wm-rule); font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap;}
 .wm-detail-row span:first-child {color: var(--wm-muted);}
 .wearmuse-modal button.wm-full {width: 100%; min-height: 44px; margin-top: 20px;}
-.wm-form {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px;}
+.modal.wearmuse-modal.wm-add-modal {width:min(748px,95vw);max-width:95vw;}
+.wearmuse-modal .wm-form {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.94fr);
+  grid-template-rows:auto 1fr auto auto;
+  gap:16px 26px;
+}
+.wm-info,.wm-edit-form {display:grid;align-content:start;gap:14px;min-width:0;}
+.wm-info {grid-area:1/2/3/3;}
+.wm-identity {display:grid;grid-template-columns:minmax(0,2fr) minmax(100px,1fr);gap:12px;}
 .wm-field {display: grid; font-size: 13px; gap: 6px; color: var(--wm-muted); min-width: 0;}
-.wm-upload, .wm-field-name, .wm-field-notes, .wm-form button.wm-full {grid-column: 1/-1;}
-.wm-form button.wm-full {margin-top: 2px;}
+.wm-form .wm-field-notes {grid-template-rows:auto 1fr;}
+.wearmuse-modal .wm-form .wm-field-notes textarea {height:100%;min-height:64px;}
+.wearmuse-modal .wm-form button.wm-full {grid-column:1/-1;margin:0;}
+.wearmuse-modal .wm-edit-form button.wm-full {margin:0;}
 .wearmuse-modal .wm-field :is(input,select,textarea) {
   width: 100%;
   min-width: 0;
@@ -302,9 +319,69 @@
 }
 .wearmuse-modal .wm-field textarea {padding-block: 9px; height: 65px; resize: vertical;}
 .wearmuse-modal .wm-field :focus {border-color: var(--wm-ink);}
-.wm-upload {display: flex; position: relative; align-items: center; justify-content: space-evenly; height: min(125px,17vh); border-radius: 0; background: var(--wm-panel);}
+.wm-media {position:relative;min-width:0;}
+.wm-upload {display:grid;position:relative;place-items:center;aspect-ratio:1;background:var(--wm-panel);}
+.wm-upload.wm-drag {outline:1px dashed var(--wm-muted);outline-offset:-5px;}
 .wm-upload input[type=file] {position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;}
-.wm-upload img {max-width: 55%; height: 100%; object-fit: contain;}
+.wm-upload img {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;}
+.wearmuse-modal .wm-media button.wm-remove-photo {position:absolute;right:6px;top:6px;width:32px;min-height:32px;background:var(--wm-paper);}
+.wm-choice-heading,.wm-choices,.wm-custom-input {display:flex;align-items:center;gap:6px;}
+.wm-choice-heading {gap:10px;min-width:0;}
+.wm-choice-status {flex:1;min-width:0;font-size:12px;overflow-wrap:anywhere;}
+.wm-field-color:has([aria-pressed=true]) .wm-choice-status {color:var(--wm-ink);}
+.wearmuse-modal .wm-choice-heading button.wm-custom-toggle {min-height:26px;gap:3px;font-size:12px;}
+.wm-choice-heading .wm-custom-toggle svg {width:13px;height:13px;}
+.wm-choices {flex-wrap:wrap;min-width:0;}
+.wm-extra-choices:empty {display:none;}
+.wm-field-color .wm-choices:not(.wm-extra-choices) {display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;}
+.wearmuse-modal .wm-choices button.wm-option,.wearmuse-modal .wm-custom-input button.wm-custom-add {
+  min-height:35px;
+  border:1px solid var(--wm-rule);
+  color:var(--wm-ink);
+  padding:4px 10px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  font-size:13px;
+  max-width:100%;
+}
+.wm-choices:not(.wm-extra-choices) button.wm-option {flex:1;}
+.wearmuse-modal .wm-choices button.wm-option[aria-pressed=true] {background:var(--wm-ink);color:var(--wm-paper);border-color:var(--wm-ink);}
+.wearmuse-modal .wm-field-color .wm-choices:not(.wm-extra-choices) button.wm-option {
+  position:relative;
+  padding:4px;
+  border-color:transparent;
+  background:var(--wm-paper);
+  color:var(--wm-ink);
+  width:100%;
+}
+.wm-field-color .wm-choices:not(.wm-extra-choices) .wm-swatch {width:min(100%,26px);height:26px;}
+.wearmuse-modal .wm-field-color .wm-choices:not(.wm-extra-choices) button.wm-option[aria-pressed=true] {border-color:var(--wm-ink);}
+.wm-field-color .wm-choices:not(.wm-extra-choices) [aria-pressed=true]::after {
+  content:'✓';
+  position:absolute;
+  bottom:0;
+  right:0;
+  width:15px;
+  background:var(--wm-ink);
+  color:var(--wm-paper);
+  font:600 12px/15px sans-serif;
+}
+.wearmuse-modal .wm-custom-input input {flex:1;height:36px;}
+@media (hover:hover) {
+  .wearmuse-modal .wm-choices button.wm-option:hover {box-shadow:inset 0 0 0 1px var(--wm-muted);}
+  .wearmuse-modal button.wm-custom-toggle:hover {text-decoration:underline;}
+}
+@media (max-width:710px) {
+  .wearmuse-modal .wm-form {grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:12px;}
+  .wm-info {grid-area:auto;}
+  .wm-upload {aspect-ratio:auto;height:min(17vh,120px);}
+}
+@media (max-width:460px) {
+  .wm-field-color .wm-choices:not(.wm-extra-choices) {grid-template-columns:repeat(5,minmax(0,1fr));}
+  .wm-field-style .wm-choices:not(.wm-extra-choices) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));}
+  .wearmuse-modal .wm-choices button.wm-option {min-height:40px;padding-inline:4px;}
+  .wm-choice-heading .wm-custom-toggle {padding-block:6px;}
+}
 @media (max-width: 540px) {
   .modal.wearmuse-modal {padding: 19px;}
   .wearmuse-root .wm-search input[type=search], .wearmuse-modal .wm-field :is(input,select,textarea) {font-size: 16px;}

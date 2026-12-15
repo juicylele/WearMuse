@@ -8,6 +8,14 @@ const ITEM_DETAILS = [
   {key:'material', label:'材质', type:'text', hint:'例如 纯棉、羊毛'},
   {key:'fit', label:'版型', type:'text', hint:'例如 合身、宽松'}
 ];
+const CHOICES = [
+  {key:'color', label:'颜色', values:[
+    '白色','米白色','燕麦色','米色','棕色','深棕色','浅灰色','灰色','黑色','藏青色',
+    '粉色','红色','酒红色','橙色','黄色','鼠尾草绿','绿色','浅蓝色','蓝色','紫色'
+  ]},
+  {key:'season', label:'季节', values:['春季','夏季','秋季','冬季']},
+  {key:'style', label:'风格', values:['简约','休闲','通勤','复古','运动','甜美']}
+];
 
 function detailText(value) {
   return stringValue(value).trim();
@@ -34,7 +42,7 @@ function parseDetail(key, value) {
 function patchDetails(fm, original, changes) {
   if (fm.type !== 'clothing') throw new Error('这篇笔记已不是衣柜单品。');
   const patch = [];
-  for (const {key,label} of ITEM_DETAILS) {
+  for (const {key,label} of [...ITEM_DETAILS, ...CHOICES]) {
     if (!Object.prototype.hasOwnProperty.call(changes,key)) continue;
     if (detailText(fm[key]) !== detailText(original[key])) {
       throw new Error(label + '已被修改，请重新打开单品。');
@@ -101,12 +109,14 @@ function selectItems(items, state) {
   });
 }
 
-// Keep the user's exact color wording. Only known single colors get a swatch.
+// Never guess a color from a partial match in a custom name.
 const SWATCHES = new Map([
   ['黑色','black'],['黑','black'],['白色','white'],['白','white'],['米白色','ivory'],
   ['米白','ivory'],['燕麦色','oat'],['蓝色','blue'],['灰色','gray'],['棕色','brown'],
   ['深棕色','dark-brown'],['酒红色','wine'],['鼠尾草绿','sage'],['藏青色','navy'],
-  ['靛蓝色','indigo'],['米色','beige'],['绿色','green'],['浅灰色','light-gray']
+  ['靛蓝色','indigo'],['米色','beige'],['绿色','green'],['浅灰色','light-gray'],
+  ['粉色','pink'],['红色','red'],['橙色','orange'],['黄色','yellow'],['紫色','purple'],
+  ['浅蓝色','light-blue']
 ]);
 function swatchTone(value) {
   return SWATCHES.get(stringValue(value).trim());

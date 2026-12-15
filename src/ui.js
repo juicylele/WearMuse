@@ -179,8 +179,10 @@ class ClosetView extends ItemView {
       const caption = card.createDiv({cls:'wm-caption'});
       caption.createEl('strong', {text:item.name,attr:{title:item.name}});
       const color = caption.createEl('small');
-      const tone = swatchTone(item.color);
-      if (tone) color.createSpan({cls:'wm-swatch wm-tone-'+tone,attr:{'aria-hidden':'true'}});
+      for (const name of tags(item.color).slice(0,3)) {
+        const tone = swatchTone(name);
+        if (tone) color.createSpan({cls:'wm-swatch wm-tone-'+tone,attr:{'aria-hidden':'true'}});
+      }
       color.createSpan({text:item.color || categoryLabel(item.category)});
       const extra = [item.season, item.style].filter(Boolean);
       if (extra.length) caption.createSpan({cls:'wm-extra',text:extra.join('　')});
@@ -192,6 +194,82 @@ class ClosetView extends ItemView {
     this.items = [];
     this.contentEl.empty();
   }
+}
+
+// Use buttons for the usual case. Keep values in the same format as existing notes.
+function choiceField(parent, {key,label,values}, original) {
+  const group = parent.createDiv({cls:'wm-field wm-field-'+key, attr:{role:'group','aria-label':label}});
+  const heading = group.createDiv({cls:'wm-choice-heading'});
+  heading.createSpan({text:label});
+  const status = heading.createSpan({cls:'wm-choice-status',attr:{'aria-live':'polite'}});
+  const toggle = action(heading, '自定义'+label, 'plus', () => {
+    if (custom.hidden) {
+      showCustom(true);
+      input.focus();
+    } else {
+      commit();
+    }
+  }, 'wm-custom-toggle', '自定义');
+  const list = group.createDiv({cls:'wm-choices'});
+  const extras = group.createDiv({cls:'wm-choices wm-extra-choices'});
+  const custom = group.createDiv({cls:'wm-custom-input'});
+  const input = custom.createEl('input',{attr:{type:'text','aria-label':'输入'+label,placeholder:'输入'+label+'名称'}});
+  action(custom, '添加'+label, '', commit, 'wm-custom-add', '确定');
+  const selected = new Set(tags(original));
+  const initial = [...selected].join('、');
+  const buttons = new Map();
+  function update() {
+    for (const [name,button] of buttons) button.setAttribute('aria-pressed',String(selected.has(name)));
+    status.setText(key === 'color' && selected.size ? [...selected].join('、') : '可多选');
+  }
+  function addOption(name, preset) {
+    if (buttons.has(name)) return;
+    const tone = key === 'color' && swatchTone(name);
+    const button = action(preset ? list : extras, name, '', () => {
+      if (selected.has(name)) selected.delete(name);
+      else selected.add(name);
+      update();
+    }, 'wm-option');
+    if (tone) button.createSpan({cls:'wm-swatch wm-tone-'+tone,attr:{'aria-hidden':'true'}});
+    if (!tone || !preset) button.createSpan({text:name});
+    buttons.set(name,button);
+  }
+  function showCustom(open) {
+    custom.hidden = !open;
+    toggle.setAttribute('aria-expanded',String(open));
+  }
+  function commit() {
+    for (const name of tags(input.value)) {
+      addOption(name,false);
+      selected.add(name);
+    }
+    input.value = '';
+    update();
+    showCustom(false);
+    toggle.focus();
+  }
+  input.onkeydown = e => {
+    if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') input.value = '';
+    commit();
+  };
+  for (const name of values) addOption(name,true);
+  for (const name of selected) addOption(name,false);
+  showCustom(false);
+  update();
+  return () => {
+    // Include typed text even if the user went straight to Save.
+    const value = [...new Set([...selected,...tags(input.value)])].join('、');
+    if (value === initial) return {};
+    return {[key]:value || undefined};
+  };
+}
+
+function choiceFields(parent, original = {}) {
+  const readers = CHOICES.map(field => choiceField(parent,field,original[field.key]));
+  return () => Object.assign({}, ...readers.map(read => read()));
 }
 
 function detailFields(parent, original = {}) {
@@ -226,7 +304,8 @@ class EditDetailsModal extends Modal {
   onOpen() {
     this.modalEl.addClass('wearmuse-modal');
     this.titleEl.setText(this.item.name);
-    const form = this.contentEl.createEl('form');
+    const form = this.contentEl.createEl('form',{cls:'wm-edit-form'});
+    const getChoices = choiceFields(form, this.item);
     const getChanges = detailFields(form, this.item);
     const save = form.createEl('button', {text:'保存修改',cls:'wm-action wm-primary wm-full',attr:{type:'submit'}});
     form.onsubmit = async event => {
@@ -234,7 +313,7 @@ class EditDetailsModal extends Modal {
       if (save.disabled) return;
       save.disabled = true;
       try {
-        const changes = getChanges();
+        const changes = {...getChoices(),...getChanges()};
         if (!Object.keys(changes).length) { this.close(); return; }
         await this.app.fileManager.processFrontMatter(this.item.file, fm => {
           patchDetails(fm, this.item, changes);
@@ -287,40 +366,55 @@ class AddModal extends Modal {
   constructor(plugin) { super(plugin.app); this.plugin = plugin; }
   onOpen() {
     this.modalEl.addClass('wearmuse-modal');
+    this.modalEl.addClass('wm-add-modal');
     this.titleEl.setText('添加单品');
     const form = this.contentEl.createEl('form',{cls:'wm-form'});
-    const upload = form.createEl('label',{cls:'wm-upload'});
+    const media = form.createDiv({cls:'wm-media'});
+    const upload = media.createEl('label',{cls:'wm-upload'});
     const preview = upload.createDiv({cls:'wm-placeholder'});
     setIcon(preview.createSpan(), 'image-plus');
-    const caption = preview.createSpan({text:'选择照片'});
+    preview.createSpan({text:'选择照片'});
     const photo = upload.createEl('input',{attr:{type:'file',accept:'image/jpeg,image/png,image/webp,image/gif','aria-label':'单品图片'}});
-    photo.onchange = () => {
+    let picture;
+    const remove = action(media, '移除照片', 'x', () => {
       this.clearPreview();
-      const file = photo.files?.[0];
-      caption.setText('选择照片');
+      picture = undefined;
+      preview.hidden = false;
+      remove.hidden = true;
+    }, 'wm-remove-photo');
+    remove.hidden = true;
+    const selectPhoto = file => {
       if (!file) return;
       if (file.size > 20 * 1024 * 1024 || !['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)) {
-        photo.value = '';
         new Notice('请选择不超过 20 MB 的 JPEG、PNG、WebP 或 GIF 图片。');
         return;
       }
+      this.clearPreview();
+      picture = file;
       this.url = URL.createObjectURL(file);
       this.thumbnail = upload.createEl('img',{attr:{src:this.url,alt:'照片预览'}});
-      caption.setText('更换照片');
+      preview.hidden = true;
+      remove.hidden = false;
     };
-    const fields = {};
-    for (const [key, name, hint] of [
-      ['name','名称','例如，挂脖针织背心'],['category','分类'],['color','颜色','米白'],
-      ['season','季节','春季、秋季'],['style','风格','休闲'],['notes','备注','穿着感受或搭配建议']
-    ]) {
-      const label = form.createEl('label',{cls:'wm-field wm-field-'+key, text:name});
-      if (key === 'category') {
-        fields[key] = dropdown(label, name, Object.entries(CATEGORY_LABELS), 'Top', () => {});
-      } else {
-        fields[key] = label.createEl(key === 'notes' ? 'textarea' : 'input', {attr:{placeholder:hint}});
-      }
-    }
-    fields.name.required = true;
+    photo.onchange = () => { selectPhoto(photo.files?.[0]); photo.value = ''; };
+    upload.ondragover = e => { e.preventDefault(); upload.classList.toggle('wm-drag',true); };
+    upload.ondragleave = () => upload.classList.toggle('wm-drag',false);
+    upload.ondrop = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      upload.classList.toggle('wm-drag',false);
+      selectPhoto(e.dataTransfer?.files[0]);
+    };
+    const info = form.createDiv({cls:'wm-info'});
+    const title = info.createDiv({cls:'wm-identity'});
+    const name = title.createEl('label',{cls:'wm-field wm-field-name',text:'名称'})
+      .createEl('input',{attr:{type:'text',placeholder:'例如，挂脖针织背心'}});
+    name.required = true;
+    const category = dropdown(title.createEl('label',{cls:'wm-field wm-field-category',text:'分类'}),
+      '分类', Object.entries(CATEGORY_LABELS), 'Top', () => {});
+    const getChoices = choiceFields(info);
+    const notes = form.createEl('label',{cls:'wm-field wm-field-notes',text:'备注'})
+      .createEl('textarea',{attr:{placeholder:'穿着感受或搭配建议'}});
     const optional = form.createEl('details', {cls:'wm-optional'});
     const summary = optional.createEl('summary', {text:'价格、购买日期、材质、版型'});
     summary.createSpan({text:'选填'});
@@ -329,20 +423,23 @@ class AddModal extends Modal {
     form.onsubmit = async event => {
       event.preventDefault();
       if (save.disabled) return;
-      if (!fields.name.value.trim()) { new Notice('请输入单品名称。'); fields.name.focus(); return; }
-      const data = Object.fromEntries(Object.entries(fields).map(([k,el]) => [k,el.value.trim()]));
+      if (!name.value.trim()) { new Notice('请输入单品名称。'); name.focus(); return; }
+      const data = {name:name.value.trim(),category:category.value,notes:notes.value.trim(),
+        color:'',season:'',style:'',...getChoices()};
       save.disabled = true;
       try {
-        await this.plugin.createItem({...data,...getDetails()}, photo.files?.[0]);
+        await this.plugin.createItem({...data,...getDetails()}, picture);
         this.close();
         new Notice('单品已保存。');
       } catch(e) { new Notice('保存失败：'+String(e)); save.disabled = false; }
     };
+    name.focus();
   }
   clearPreview() {
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = null;
     this.thumbnail?.remove();
+    this.thumbnail = null;
   }
   onClose() { this.clearPreview(); this.contentEl.empty(); }
 }
