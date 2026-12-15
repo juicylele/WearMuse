@@ -8,7 +8,7 @@ class Element {
   children = [];
   dataset = {};
   attrs = {};
-  classList = { toggle: (key, flag) => {this[key] = flag;} };
+  classList = { toggle: (key, flag = !this[key]) => { this[key] = flag; return flag; } };
   createEl(tag, opts = {}) {
     const el = new Element();
     Object.assign(el, {tag, cls:opts.cls, text:opts.text, attrs:opts.attr || {}});
@@ -109,4 +109,40 @@ test('new item and export actions use the plugin without changing the data schem
   assert.equal(saved.category,'Top');
   view.contentEl.find('wm-export').onclick();
   assert.equal(exported,true);
+});
+
+test('search closes without dropping a category or selected season', async()=>{
+  const {view}=setup();
+  await view.onOpen();
+  assert.equal(view.search.hidden,true);
+  view.tabs.children[1].onclick();
+  view.filterButton.onclick();
+  assert.equal(view.filterButton.attrs['aria-expanded'],'true');
+  const season = view.filters.children[1].children[1];
+  season.value='秋季';
+  season.onchange();
+  view.searchButton.onclick();
+  view.input.value='裙子';
+  view.input.oninput();
+  assert.equal(view.search.hidden,false);
+  assert.ok(view.grid.find('wm-empty'));
+  view.input.onkeydown({key:'Escape',preventDefault(){}});
+  assert.equal(view.search.hidden,true);
+  assert.equal(view.criteria.category,'上装');
+  assert.equal(view.criteria.season,'秋季');
+  assert.equal(view.grid.children.length,1);
+  assert.equal(view.grid.find('wm-swatch').cls,'wm-swatch wm-tone-black');
+});
+
+test('category counts refresh and unrecognized colors stay as written', async()=>{
+  const {view,items}=setup();
+  items[0].color='灰蓝拼色';
+  await view.onOpen();
+  assert.equal(view.tabs.children[0].find('wm-quantity').text,'2');
+  const caption=view.grid.children[0].find('wm-caption');
+  assert.equal(caption.find('wm-swatch'),undefined);
+  assert.equal(caption.children[1].children[0].text,'灰蓝拼色');
+  items.pop();
+  view.refresh();
+  assert.equal(view.tabs.children[0].find('wm-quantity').text,'1');
 });

@@ -37,3 +37,14 @@ function selectItems(items, state) {
     return a.name.localeCompare(b.name, 'zh', {numeric:true});
   });
 }
+
+// Keep the user's exact color wording. Only known single colors get a swatch.
+const SWATCHES = new Map([
+  ['黑色','black'],['黑','black'],['白色','white'],['白','white'],['米白色','ivory'],
+  ['米白','ivory'],['燕麦色','oat'],['蓝色','blue'],['灰色','gray'],['棕色','brown'],
+  ['深棕色','dark-brown'],['酒红色','wine'],['鼠尾草绿','sage'],['藏青色','navy'],
+  ['靛蓝色','indigo'],['米色','beige'],['绿色','green'],['浅灰色','light-gray']
+]);
+function swatchTone(value) {
+  return SWATCHES.get(stringValue(value).trim());
+}

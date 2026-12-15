@@ -53,39 +53,59 @@ class ClosetView extends ItemView {
     root.addClass('wearmuse-root');
     const page = root.createDiv({cls:'wm-page'});
     const head = page.createDiv({cls:'wm-head'});
-    const title = head.createEl('h2', {cls:'wm-title'});
-    title.createSpan({cls:'wm-seal',text:'衣',attr:{'aria-hidden':'true'}});
-    title.createSpan({text:'WearMuse'});
+    head.createEl('h2', {cls:'wm-title',text:'WearMuse'});
+    this.searchButton = action(head, '搜索单品', 'search', () => this.toggleSearch(), 'wm-find');
+    this.searchButton.setAttribute('aria-expanded', 'false');
     action(head, '导出全部单品的 AI 清单', 'download', () =>
       this.plugin.exportContext().catch(e => new Notice(String(e))), 'wm-export', '导出清单');
-    action(head, '添加单品', 'plus', () => new AddModal(this.plugin).open(), 'wm-primary wm-add', '添加单品');
+    action(head, '添加单品', 'plus', () => new AddModal(this.plugin).open(), 'wm-add', '添加单品');
 
-    const tools = page.createDiv({cls:'wm-tools'});
-    const search = tools.createEl('label', {cls:'wm-search'});
-    setIcon(search.createSpan(), 'search');
-    this.input = search.createEl('input', {attr:{type:'search',placeholder:'搜索名称、颜色、风格…','aria-label':'搜索单品'}});
+    this.search = page.createDiv({cls:'wm-search'});
+    this.search.hidden = true;
+    setIcon(this.search.createSpan(), 'search');
+    this.input = this.search.createEl('input', {attr:{type:'search',placeholder:'搜索名称、颜色、风格…','aria-label':'关键词'}});
     this.input.oninput = () => { this.criteria.query = this.input.value; this.draw(); };
-    this.filterButton = action(tools, '筛选', 'sliders-horizontal', () => {
-      this.filters.hidden = !this.filters.hidden;
-      this.filterButton.setAttribute('aria-expanded', String(!this.filters.hidden));
+    this.input.onkeydown = e => {
+      if (e.key === 'Escape') { e.preventDefault(); this.toggleSearch(); }
+    };
+    action(this.search, '关闭搜索', 'x', () => this.toggleSearch());
+    const content = page.createDiv({cls:'wm-catalog'});
+    const sidebar = content.createDiv({cls:'wm-sidebar'});
+    const nav = sidebar.createDiv({cls:'wm-nav'});
+    nav.createEl('h3', {cls:'wm-section', text:'分类'});
+    this.tabs = nav.createDiv({cls:'wm-tabs',attr:{role:'group','aria-label':'分类'}});
+
+    const bar = content.createDiv({cls:'wm-bar'});
+    this.heading = bar.createEl('h3', {cls:'wm-section'});
+    this.count = bar.createSpan({cls:'wm-count',attr:{'aria-live':'polite'}});
+    this.resetButton = action(bar, '清除筛选', null, () => this.reset(), 'wm-clear', '清除');
+    this.filterButton = action(bar, '筛选', 'sliders-horizontal', () => {
+      const expanded = this.filters.classList.toggle('wm-expanded');
+      this.filterButton.setAttribute('aria-expanded', String(expanded));
     }, 'wm-filter', '筛选');
-    this.filterButton.setAttribute('aria-expanded', 'false');
-    this.filters = page.createDiv({cls:'wm-filters'});
-    this.filters.hidden = true;
-    this.tabs = page.createDiv({cls:'wm-tabs',attr:{role:'group','aria-label':'分类'}});
-    const bar = page.createDiv({cls:'wm-bar'});
-    this.count = bar.createSpan({attr:{'aria-live':'polite'}});
-    this.resetButton = action(bar, '清除筛选', null, () => this.reset(), 'wm-clear', '清除筛选');
+    this.filterButton.setAttribute('aria-expanded','false');
     dropdown(bar, '排列顺序', [['recent','最近添加'],['name','按名称']], this.criteria.sort,
       sort => { this.criteria.sort = sort; this.draw(); });
     this.layout = action(bar, '切换列表', null, () => {
       this.list = !this.list;
       this.grid.classList.toggle('wm-list', this.list);
       this.syncLayout();
-    });
-    this.grid = page.createDiv({cls:'wm-grid'});
+    }, 'wm-layout');
+    this.filters = sidebar.createDiv({cls:'wm-filters'});
+    this.grid = content.createDiv({cls:'wm-grid'});
     this.syncLayout();
     this.refresh();
+  }
+  toggleSearch() {
+    this.search.hidden = !this.search.hidden;
+    this.searchButton.setAttribute('aria-expanded', String(!this.search.hidden));
+    if (this.search.hidden) {
+      this.input.value = this.criteria.query = '';
+      this.draw();
+      this.searchButton.focus();
+    } else {
+      this.input.focus();
+    }
   }
   syncLayout() {
     const label = this.list ? '切换网格' : '切换列表';
@@ -98,13 +118,18 @@ class ClosetView extends ItemView {
     this.input.value = '';
     this.refresh();
     this.tabs.scrollLeft = 0;
-    this.input.focus();
+    if (!this.search.hidden) this.input.focus();
+    else this.tabs.children[0]?.focus();
   }
   refresh() {
     if (!this.grid) return;
     this.items = this.plugin.items();
-    const categories = new Set(this.items.map(i => categoryLabel(i.category)).filter(Boolean));
-    const labels = [...new Set([...Object.values(CATEGORY_LABELS), ...categories])].filter(c => categories.has(c));
+    const categories = new Map();
+    for (const item of this.items) {
+      const label = categoryLabel(item.category);
+      if (label) categories.set(label, (categories.get(label) || 0) + 1);
+    }
+    const labels = [...new Set([...Object.values(CATEGORY_LABELS), ...categories.keys()])].filter(c => categories.has(c));
     if (!categories.has(this.criteria.category)) this.criteria.category = '';
     const left = this.tabs.scrollLeft;
     this.tabs.empty();
@@ -114,6 +139,7 @@ class ClosetView extends ItemView {
         this.draw();
         tab.scrollIntoView({block:'nearest',inline:'nearest'});
       }, 'wm-tab', label || '全部');
+      tab.createSpan({cls:'wm-quantity', text:String(label ? categories.get(label) : this.items.length)});
       tab.dataset.category = label;
     }
     this.tabs.scrollLeft = left;
@@ -121,7 +147,9 @@ class ClosetView extends ItemView {
     for (const [key, name] of [['color','颜色'],['season','季节']]) {
       const options = optionsFor(this.items, key);
       if (!options.includes(this.criteria[key])) this.criteria[key] = '';
-      dropdown(this.filters, name, [['','全部'+name],...options.map(v => [v,v])], this.criteria[key],
+      const field = this.filters.createEl('label',{cls:'wm-facet'});
+      field.createSpan({cls:'wm-section',text:name});
+      dropdown(field, name, [['','全部'+name],...options.map(v => [v,v])], this.criteria[key],
         value => { this.criteria[key] = value; this.draw(); });
     }
     this.draw();
@@ -133,7 +161,8 @@ class ClosetView extends ItemView {
     for (const tab of this.tabs.children) {
       tab.setAttribute('aria-pressed', String(tab.dataset.category === category));
     }
-    this.count.setText(chosen.length + ' 件单品');
+    this.heading.setText(category || '全部单品');
+    this.count.setText(chosen.length + ' 件');
     this.resetButton.hidden = !(query || category || color || season);
     this.grid.empty();
     if (!chosen.length) {
@@ -149,8 +178,12 @@ class ClosetView extends ItemView {
       displayPhoto(card, this.app, item);
       const caption = card.createDiv({cls:'wm-caption'});
       caption.createEl('strong', {text:item.name,attr:{title:item.name}});
-      const meta = [item.color, item.season, item.style].filter(Boolean);
-      caption.createEl('small', {text:meta.join(' · ') || categoryLabel(item.category)});
+      const color = caption.createEl('small');
+      const tone = swatchTone(item.color);
+      if (tone) color.createSpan({cls:'wm-swatch wm-tone-'+tone,attr:{'aria-hidden':'true'}});
+      color.createSpan({text:item.color || categoryLabel(item.category)});
+      const extra = [item.season, item.style].filter(Boolean);
+      if (extra.length) caption.createSpan({cls:'wm-extra',text:extra.join('　')});
       card.onclick = () => new DetailModal(this.app, item).open();
     }
   }
