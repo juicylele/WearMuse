@@ -21,6 +21,17 @@ function detailText(value) {
   return stringValue(value).trim();
 }
 
+function isValidDate(text) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(text + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+function formatLocalDate(date = new Date()) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function parseDetail(key, value) {
   const text = detailText(value);
   if (!text) return undefined;
@@ -31,11 +42,85 @@ function parseDetail(key, value) {
     return Number(text);
   }
   if (key === 'purchaseDate') {
-    const date = new Date(text + 'T00:00:00Z');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(date.getTime()) ||
-        date.toISOString().slice(0,10) !== text) throw new Error('请填写有效的购买日期。');
+    if (!isValidDate(text)) throw new Error('请填写有效的购买日期。');
   }
   return text;
+}
+
+function readWearDates(value) {
+  const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,，、\s]+/) : [];
+  return raw.map(v => String(v ?? '').trim()).filter(isValidDate).sort();
+}
+
+function readWearCount(item) {
+  const dates = readWearDates(item?.wearDates);
+  const raw = item?.wearCount;
+  const parsed = (typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw.trim()))) &&
+    Number.isInteger(Number(raw)) && Number(raw) >= 0 ? Number(raw) : 0;
+  return Math.max(parsed, dates.length);
+}
+
+function readWear(item) {
+  const wearDates = readWearDates(item?.wearDates);
+  const wearCount = readWearCount(item);
+  const values = {};
+  if (wearCount > 0) values.wearCount = wearCount;
+  if (wearDates.length) values.wearDates = wearDates;
+  return values;
+}
+
+function costPerWear(item) {
+  const count = readWearCount(item);
+  const text = detailText(item?.price);
+  const price = typeof item?.price === 'number' ? item.price
+    : (/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text) ? Number(text) : NaN);
+  if (!count || !Number.isFinite(price) || price < 0) return undefined;
+  return Math.round((price / count) * 100) / 100;
+}
+
+function toggleWearDate(fm, dateStr) {
+  if (fm.type !== 'clothing') throw new Error('这篇笔记已不是衣柜单品。');
+  const text = detailText(dateStr);
+  if (!isValidDate(text)) throw new Error('请填写有效的穿着日期。');
+  const dates = readWearDates(fm.wearDates);
+  const extra = Math.max(0, readWearCount(fm) - dates.length);
+  const worn = dates.includes(text);
+  const nextDates = worn ? dates.filter(d => d !== text) : [...dates, text].sort();
+  const nextCount = nextDates.length + extra;
+  if (nextDates.length) fm.wearDates = nextDates;
+  else delete fm.wearDates;
+  if (nextCount > 0) fm.wearCount = nextCount;
+  else delete fm.wearCount;
+  return {worn: !worn, wearDates: nextDates, wearCount: nextCount};
+}
+
+function wearLevel(count) {
+  return count <= 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : 3;
+}
+
+function buildWearCalendar(wearDates, year, month) {
+  const dates = readWearDates(wearDates);
+  const dayCounts = new Map();
+  const monthTotals = Array(12).fill(0);
+  let yearTotal = 0;
+  for (const d of dates) {
+    dayCounts.set(d, (dayCounts.get(d) || 0) + 1);
+    if (Number(d.slice(0, 4)) === year) {
+      monthTotals[Number(d.slice(5, 7)) - 1]++;
+      yearTotal++;
+    }
+  }
+  const months = monthTotals.map((count, idx) => ({month: idx + 1, count, level: wearLevel(count)}));
+  const startOffset = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const pad = n => String(n).padStart(2, '0');
+  const days = Array(startOffset).fill(null);
+  for (let day = 1; day <= daysInMonth; day++) {
+    const date = `${year}-${pad(month)}-${pad(day)}`;
+    const count = dayCounts.get(date) || 0;
+    days.push({day, date, count, worn: count > 0, level: wearLevel(count)});
+  }
+  return {year, month, total: dates.length, yearTotal, monthTotal: monthTotals[month - 1], months, days};
 }
 
 // Never rewrite unrelated properties or an unchanged field edited in another view.
@@ -72,15 +157,21 @@ function toNote(item) {
     const value = parseDetail(key, item[key]);
     if (value !== undefined) props[key] = value;
   }
+  const wear = readWear(item);
+  if (wear.wearCount !== undefined) props.wearCount = wear.wearCount;
+  if (wear.wearDates !== undefined) props.wearDates = wear.wearDates;
   return ['---', 'type: clothing', ...Object.entries(props).map(([k,v]) => `${k}: ${JSON.stringify(v)}`), '---', '', ''].join('\n');
 }
 function matches(item, query, category) {
   return (!category || item.category === category) && [item.name,item.category,categoryLabel(item.category),item.color,item.season,item.style,item.notes,...ITEM_DETAILS.map(({key})=>item[key])].map(stringValue).join(' ').toLowerCase().includes(query.toLowerCase().trim());
 }
 function makeContext(items) {
-  return JSON.stringify({schema: 'wearmuse/v1', instruction: 'Recommend outfits using only listed items; image paths are vault-relative references, not image bytes.', items: items.map(item => {
+  return JSON.stringify({schema: 'wearmuse/v1', instruction: 'Recommend outfits using only listed items; image paths are vault-relative references, not image bytes. To record wears, append YYYY-MM-DD to wearDates and update wearCount in the item Markdown note.', items: items.map(item => {
     const {path,name,category,color,season,style,image,notes} = item;
-    return {path,name,category,color,season,style,image,notes,...readDetails(item)};
+    const wear = readWear(item);
+    const cpw = costPerWear(item);
+    const extra = cpw === undefined ? wear : {...wear, costPerWear: cpw};
+    return {path,name,category,color,season,style,image,notes,...readDetails(item),...extra};
   })}, null, 2);
 }
 
@@ -105,6 +196,8 @@ function selectItems(items, state) {
   );
   return selected.sort((a,b) => {
     if (state.sort === 'recent') return b.file.stat.ctime - a.file.stat.ctime;
+    if (state.sort === 'worn') return readWearCount(b) - readWearCount(a) || b.file.stat.ctime - a.file.stat.ctime;
+    if (state.sort === 'unworn') return readWearCount(a) - readWearCount(b) || b.file.stat.ctime - a.file.stat.ctime;
     return a.name.localeCompare(b.name, 'zh', {numeric:true});
   });
 }

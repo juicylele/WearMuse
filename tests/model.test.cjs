@@ -1,5 +1,5 @@
 const test=require('node:test'); const assert=require('node:assert/strict'); const vm=require('node:vm');const fs=require('node:fs');
-const m=vm.runInNewContext(fs.readFileSync('src/model.js','utf8')+'\n({safeName,toNote,matches,makeContext,selectItems,optionsFor,patchDetails,readDetails})');
+const m=vm.runInNewContext(fs.readFileSync('src/model.js','utf8')+'\n({safeName,toNote,matches,makeContext,selectItems,optionsFor,patchDetails,readDetails,readWear,readWearCount,costPerWear,toggleWearDate,buildWearCalendar})');
 test('safe filenames',()=>{assert.equal(m.safeName('../a:b'),'-a-b');assert.equal(m.safeName('   '),'Item');});
 test('note values are quoted and line breaks escaped',()=>{const s=m.toNote({name:'a: b\n---',notes:'"hello"'});assert.ok(s.includes('name: "a: b\\n---"'));assert.ok(s.includes('notes: "\\"hello\\""'));});
 test('filter by text and category',()=>{const i={name:'Black top',category:'Top',color:'Black'};assert.equal(m.matches(i,'BLACK','Top'),true);assert.equal(m.matches(i,'black','Shoes'),false);});
@@ -58,4 +58,47 @@ test('invalid inputs and concurrent edits do not partially apply', () => {
   const fm={type:'clothing',material:'羊毛'};
   assert.throws(()=>m.patchDetails(fm,{material:'羊绒'},{fit:'宽松',material:'棉'}),/已被修改/);
   assert.deepEqual(fm,{type:'clothing',material:'羊毛'});
+});
+
+test('wear dates, count, cost per wear, calendar and sorting work without lastWorn', () => {
+  const fm = {type:'clothing', price:300};
+  const added = m.toggleWearDate(fm, '2026-12-03');
+  assert.equal(added.worn, true);
+  assert.deepEqual([...fm.wearDates], ['2026-12-03']);
+  assert.equal(fm.wearCount, 1);
+  assert.equal('lastWorn' in fm, false);
+
+  m.toggleWearDate(fm, '2026-12-01');
+  m.toggleWearDate(fm, '2026-11-20');
+  assert.deepEqual([...fm.wearDates], ['2026-11-20', '2026-12-01', '2026-12-03']);
+  assert.equal(fm.wearCount, 3);
+  assert.equal(m.costPerWear(fm), 100);
+
+  const cal = m.buildWearCalendar(fm.wearDates, 2026, 12);
+  assert.equal(cal.total, 3);
+  assert.equal(cal.yearTotal, 3);
+  assert.equal(cal.monthTotal, 2);
+  assert.equal(cal.months[10].count, 1);
+  assert.equal(cal.months[11].count, 2);
+  assert.equal(cal.months[11].level, 2);
+  const dec3 = cal.days.find(d => d && d.date === '2026-12-03');
+  assert.equal(dec3.worn, true);
+
+  const exported = JSON.parse(m.makeContext([{name:'大衣', ...fm}])).items[0];
+  assert.equal(exported.wearCount, 3);
+  assert.deepEqual(exported.wearDates, ['2026-11-20', '2026-12-01', '2026-12-03']);
+  assert.equal(exported.costPerWear, 100);
+  assert.equal('lastWorn' in exported, false);
+
+  const removed = m.toggleWearDate(fm, '2026-12-01');
+  assert.equal(removed.worn, false);
+  assert.equal(fm.wearCount, 2);
+
+  const list = [
+    {name:'A', wearCount:1, file:{stat:{ctime:1}}},
+    {name:'B', wearCount:5, file:{stat:{ctime:2}}},
+    {name:'C', wearCount:0, file:{stat:{ctime:3}}}
+  ];
+  assert.deepEqual([...m.selectItems(list, {query:'', sort:'worn'}).map(i => i.name)], ['B','A','C']);
+  assert.deepEqual([...m.selectItems(list, {query:'', sort:'unworn'}).map(i => i.name)], ['C','A','B']);
 });

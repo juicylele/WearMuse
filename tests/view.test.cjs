@@ -298,3 +298,29 @@ test('editing shows existing choices and only patches changed properties',async(
   }
   assert.deepEqual(fm,{type:'clothing',season:['春季','秋季'],price:0,brand:'自定义'});
 });
+
+test('detail modal renders wear frequency calendar and toggles wear dates', async()=>{
+  const {view,plugin,modals,items}=setup();
+  const fm={type:'clothing',name:'毛衣',price:200};
+  items[0].price=200;
+  plugin.app.fileManager={processFrontMatter:async(file,cb)=>{
+    assert.equal(file,items[0].file);
+    cb(fm);
+  }};
+  await view.onOpen();
+  view.grid.children[0].onclick();
+  const detail=modals[0].contentEl;
+  assert.ok(detail.find('wm-wear'));
+  assert.equal(detail.find('wm-cal-months').children.length,12);
+  await detail.find('wm-wear-today').onclick();
+  assert.equal(fm.wearCount,1);
+  assert.equal(fm.wearDates.length,1);
+  assert.equal('lastWorn' in fm,false);
+  assert.ok(detail.find('wm-wear-meta').text.includes('共 1 次'));
+  assert.ok(detail.find('wm-wear-meta').text.includes('¥200/次'));
+  const dayBtn=detail.find('wm-cal-days').children.find(c=>c.dataset?.date===fm.wearDates[0]);
+  assert.equal(dayBtn.attrs['aria-pressed'],'true');
+  await dayBtn.onclick();
+  assert.equal(fm.wearCount,undefined);
+  assert.equal(fm.wearDates,undefined);
+});

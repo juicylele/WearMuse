@@ -1,6 +1,6 @@
 const {Plugin, ItemView, Modal, Setting, PluginSettingTab, Notice, TFile, TFolder, normalizePath, setIcon} = require('obsidian');
 const VIEW = 'wearmuse-view';
-const DEFAULTS = {folder:'Closet', imageFolder:'Closet/Images'};
+const DEFAULTS = {folder:'Closet', imageFolder:'Closet/Images', autoIndex:true};
 const isWithin = (path, folder) => !folder || path.startsWith(folder + '/');
 
 // Use the current pane and its owner document so pop-out windows work too.
@@ -84,7 +84,7 @@ class ClosetView extends ItemView {
       this.filterButton.setAttribute('aria-expanded', String(expanded));
     }, 'wm-filter', '筛选');
     this.filterButton.setAttribute('aria-expanded','false');
-    dropdown(bar, '排列顺序', [['recent','最近添加'],['name','按名称']], this.criteria.sort,
+    dropdown(bar, '排列顺序', [['recent','最近添加'],['name','按名称'],['worn','常穿优先'],['unworn','少穿优先']], this.criteria.sort,
       sort => { this.criteria.sort = sort; this.draw(); });
     this.layout = action(bar, '切换列表', null, () => {
       this.list = !this.list;
@@ -184,7 +184,9 @@ class ClosetView extends ItemView {
         if (tone) color.createSpan({cls:'wm-swatch wm-tone-'+tone,attr:{'aria-hidden':'true'}});
       }
       color.createSpan({text:item.color || categoryLabel(item.category)});
-      const extra = [item.season, item.style].filter(Boolean);
+      const count = readWearCount(item);
+      const cpw = costPerWear(item);
+      const extra = [item.season, item.style, count ? `穿 ${count} 次` : '', cpw !== undefined ? `¥${cpw}/次` : ''].filter(Boolean);
       if (extra.length) caption.createSpan({cls:'wm-extra',text:extra.join('　')});
       card.onclick = () => new DetailModal(this.app, item).open();
     }
@@ -331,8 +333,100 @@ class EditDetailsModal extends Modal {
 }
 
 class DetailModal extends Modal {
-  constructor(app, item) { super(app); this.item = item; }
+  constructor(app, item) {
+    super(app);
+    this.item = item;
+    const now = new Date();
+    this.calYear = now.getFullYear();
+    this.calMonth = now.getMonth() + 1;
+    this.savingWear = false;
+  }
   onOpen() { this.render(); }
+  async toggleDate(dateStr) {
+    if (this.savingWear) return;
+    this.savingWear = true;
+    try {
+      let result;
+      await this.app.fileManager.processFrontMatter(this.item.file, fm => {
+        result = toggleWearDate(fm, dateStr);
+      });
+      if (result) {
+        if (result.wearDates.length) this.item.wearDates = result.wearDates;
+        else delete this.item.wearDates;
+        if (result.wearCount > 0) this.item.wearCount = result.wearCount;
+        else delete this.item.wearCount;
+      }
+      this.render();
+      new Notice(result?.worn ? `已记录 ${dateStr} 穿着。` : `已取消 ${dateStr} 穿着记录。`);
+    } catch (e) {
+      new Notice('更新穿着记录失败：' + (e?.message || String(e)));
+    } finally {
+      this.savingWear = false;
+    }
+  }
+  renderWearCalendar(parent) {
+    const i = this.item;
+    const today = formatLocalDate();
+    const dates = readWearDates(i.wearDates);
+    const totalCount = readWearCount(i);
+    const cpw = costPerWear(i);
+    const cal = buildWearCalendar(dates, this.calYear, this.calMonth);
+    const wornToday = dates.includes(today);
+
+    const section = parent.createDiv({cls:'wm-wear'});
+    const head = section.createDiv({cls:'wm-wear-head'});
+    const stats = head.createDiv({cls:'wm-wear-stats'});
+    stats.createEl('strong', {text:'穿着频率'});
+    const meta = [`共 ${totalCount} 次`];
+    if (cpw !== undefined) meta.push(`¥${cpw}/次`);
+    stats.createSpan({cls:'wm-wear-meta', text:meta.join(' · ')});
+
+    const todayBtn = action(head, wornToday ? '取消今日穿着记录' : '记录今天穿过', wornToday ? 'check' : 'plus', () => {
+      const now = new Date();
+      this.calYear = now.getFullYear();
+      this.calMonth = now.getMonth() + 1;
+      return this.toggleDate(today);
+    }, 'wm-wear-today' + (wornToday ? ' wm-worn' : ''), wornToday ? '今日已穿' : '今天穿过');
+    todayBtn.setAttribute('aria-pressed', String(wornToday));
+
+    const nav = section.createDiv({cls:'wm-cal-nav'});
+    action(nav, '上一年', 'chevron-left', () => { this.calYear--; this.render(); }, 'wm-cal-step');
+    nav.createSpan({cls:'wm-cal-year', text:`${this.calYear} 年（${cal.yearTotal} 次）`});
+    action(nav, '下一年', 'chevron-right', () => { this.calYear++; this.render(); }, 'wm-cal-step');
+
+    const months = section.createDiv({cls:'wm-cal-months', attr:{role:'group', 'aria-label':'月度穿着频率'}});
+    for (const m of cal.months) {
+      const active = m.month === this.calMonth;
+      const btn = action(months, `${this.calYear}年${m.month}月：${m.count}次`, null, () => {
+        this.calMonth = m.month;
+        this.render();
+      }, `wm-cal-month wm-cal-l${m.level}${active ? ' wm-cal-active' : ''}`);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.createSpan({cls:'wm-cal-m-label', text:`${m.month}月`});
+      btn.createSpan({cls:'wm-cal-m-count', text:m.count ? String(m.count) : '·'});
+    }
+
+    const sub = section.createDiv({cls:'wm-cal-sub'});
+    sub.createSpan({text:`${this.calYear}年${this.calMonth}月 · ${cal.monthTotal} 次`});
+    sub.createSpan({cls:'wm-cal-tip', text:'点击日期增删记录'});
+
+    const weekdays = section.createDiv({cls:'wm-cal-weekdays', attr:{'aria-hidden':'true'}});
+    for (const w of ['一','二','三','四','五','六','日']) weekdays.createSpan({text:w});
+
+    const days = section.createDiv({cls:'wm-cal-days'});
+    for (const cell of cal.days) {
+      if (!cell) {
+        days.createSpan({cls:'wm-cal-blank'});
+        continue;
+      }
+      const isToday = cell.date === today;
+      const cls = `wm-cal-day wm-cal-l${cell.level}${isToday ? ' wm-cal-today' : ''}`;
+      const label = `${cell.date} ${cell.worn ? `穿过 ${cell.count} 次，点击取消` : '未穿，点击记录'}`;
+      const btn = action(days, label, null, () => this.toggleDate(cell.date), cls, String(cell.day));
+      btn.setAttribute('aria-pressed', String(cell.worn));
+      btn.dataset.date = cell.date;
+    }
+  }
   render() {
     const i = this.item;
     this.modalEl.addClass('wearmuse-modal');
@@ -347,6 +441,7 @@ class DetailModal extends Modal {
       row.createSpan({text:key});
       row.createSpan({text:value});
     }
+    this.renderWearCalendar(body);
     const label = details.every(([,value]) => value) ? '编辑信息' : '补充信息';
     action(body, label, 'pencil', () => new EditDetailsModal(this.app, i, changes => {
       Object.assign(i, changes);
