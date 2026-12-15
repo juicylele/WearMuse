@@ -1,0 +1,10 @@
+{
+  "name": "wearmuse",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "check": "npm test && npm run build && node --check main.js"
+  }
+}

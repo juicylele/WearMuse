@@ -1,0 +1,8 @@
+.wearmuse-root .wearmuse-toolbar {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;}
+.wearmuse-root .wearmuse-toolbar input {flex:1;min-width:130px;}
+.wearmuse-root .wearmuse-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:12px;}
+.wearmuse-root .wearmuse-card {display:flex;flex-direction:column;align-items:stretch;text-align:left;height:auto;min-width:0;white-space:normal;padding:8px;gap:6px;background:var(--background-secondary);border:1px solid var(--background-modifier-border);border-radius:10px;}
+.wearmuse-root .wearmuse-card img,.wearmuse-root .wearmuse-placeholder {width:100%;aspect-ratio:3/4;object-fit:contain;border-radius:6px;background:var(--background-primary);}
+.wearmuse-root .wearmuse-placeholder {display:grid;place-items:center;color:var(--text-muted);}
+.wearmuse-root .wearmuse-card small {color:var(--text-muted);overflow-wrap:anywhere;}
+.wearmuse-root .wearmuse-card strong {overflow-wrap:anywhere;}
