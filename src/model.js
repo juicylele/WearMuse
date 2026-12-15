@@ -2,15 +2,78 @@
 const CATEGORY_LABELS = {Top:'上装', Bottom:'下装', Dress:'连衣裙', Outerwear:'外套', Shoes:'鞋子', Accessory:'配饰', Other:'其他'};
 function stringValue(v) { return Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v); }
 function safeName(s) { return s.trim().replace(/[\\/:*?"<>|#^\[\]\x00-\x1f]/g, '-').replace(/^\.+|\.+$/g, '').slice(0, 100).trim() || 'Item'; }
+const ITEM_DETAILS = [
+  {key:'price', label:'价格', type:'number', hint:'例如 199.90'},
+  {key:'purchaseDate', label:'购买日期', type:'date'},
+  {key:'material', label:'材质', type:'text', hint:'例如 纯棉、羊毛'},
+  {key:'fit', label:'版型', type:'text', hint:'例如 合身、宽松'}
+];
+
+function detailText(value) {
+  return stringValue(value).trim();
+}
+
+function parseDetail(key, value) {
+  const text = detailText(value);
+  if (!text) return undefined;
+  if (key === 'price') {
+    if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text) || !Number.isFinite(Number(text))) {
+      throw new Error('价格请填写非负数字，最多保留两位小数。');
+    }
+    return Number(text);
+  }
+  if (key === 'purchaseDate') {
+    const date = new Date(text + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(date.getTime()) ||
+        date.toISOString().slice(0,10) !== text) throw new Error('请填写有效的购买日期。');
+  }
+  return text;
+}
+
+// Never rewrite unrelated properties or an unchanged field edited in another view.
+function patchDetails(fm, original, changes) {
+  if (fm.type !== 'clothing') throw new Error('这篇笔记已不是衣柜单品。');
+  const patch = [];
+  for (const {key,label} of ITEM_DETAILS) {
+    if (!Object.prototype.hasOwnProperty.call(changes,key)) continue;
+    if (detailText(fm[key]) !== detailText(original[key])) {
+      throw new Error(label + '已被修改，请重新打开单品。');
+    }
+    patch.push([key,parseDetail(key, changes[key])]);
+  }
+  for (const [key,value] of patch) {
+    if (value === undefined) delete fm[key];
+    else fm[key] = value;
+  }
+}
+
+function readDetails(item) {
+  const values = {};
+  for (const {key} of ITEM_DETAILS) {
+    const value = item[key];
+    if (detailText(value)) values[key] = key === 'price' && typeof value === 'number'
+      ? value : detailText(value);
+  }
+  return values;
+}
+
 function toNote(item) {
   const fields = ['name','category','color','season','style','image','notes'];
-  return ['---', 'type: clothing', ...fields.map(k => `${k}: ${JSON.stringify(stringValue(item[k]))}`), '---', '', ''].join('\n');
+  const props = Object.fromEntries(fields.map(k => [k,stringValue(item[k])]));
+  for (const {key} of ITEM_DETAILS) {
+    const value = parseDetail(key, item[key]);
+    if (value !== undefined) props[key] = value;
+  }
+  return ['---', 'type: clothing', ...Object.entries(props).map(([k,v]) => `${k}: ${JSON.stringify(v)}`), '---', '', ''].join('\n');
 }
 function matches(item, query, category) {
-  return (!category || item.category === category) && [item.name,item.category,categoryLabel(item.category),item.color,item.season,item.style,item.notes].map(stringValue).join(' ').toLowerCase().includes(query.toLowerCase().trim());
+  return (!category || item.category === category) && [item.name,item.category,categoryLabel(item.category),item.color,item.season,item.style,item.notes,...ITEM_DETAILS.map(({key})=>item[key])].map(stringValue).join(' ').toLowerCase().includes(query.toLowerCase().trim());
 }
 function makeContext(items) {
-  return JSON.stringify({schema: 'wearmuse/v1', instruction: 'Recommend outfits using only listed items; image paths are vault-relative references, not image bytes.', items: items.map(({path,name,category,color,season,style,image,notes}) => ({path,name,category,color,season,style,image,notes}))}, null, 2);
+  return JSON.stringify({schema: 'wearmuse/v1', instruction: 'Recommend outfits using only listed items; image paths are vault-relative references, not image bytes.', items: items.map(item => {
+    const {path,name,category,color,season,style,image,notes} = item;
+    return {path,name,category,color,season,style,image,notes,...readDetails(item)};
+  })}, null, 2);
 }
 
 function categoryLabel(value) {

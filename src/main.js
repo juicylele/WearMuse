@@ -54,7 +54,7 @@ module.exports = class WearMuse extends Plugin {
     return this.app.vault.getMarkdownFiles().filter(f => isWithin(f.path,this.settings.folder)).flatMap(file => {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
       if (fm?.type !== 'clothing') return [];
-      return [{file,path:file.path,name:stringValue(fm.name)||file.basename,category:stringValue(fm.category),color:stringValue(fm.color),season:stringValue(fm.season),style:stringValue(fm.style),image:stringValue(fm.image),notes:stringValue(fm.notes)}];
+      return [{file,path:file.path,name:stringValue(fm.name)||file.basename,category:stringValue(fm.category),color:stringValue(fm.color),season:stringValue(fm.season),style:stringValue(fm.style),image:stringValue(fm.image),notes:stringValue(fm.notes),...readDetails(fm)}];
     });
   }
   async createItem(item,photo) {

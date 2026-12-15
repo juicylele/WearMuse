@@ -194,20 +194,85 @@ class ClosetView extends ItemView {
   }
 }
 
+function detailFields(parent, original = {}) {
+  const inputs = [];
+  const grid = parent.createDiv({cls:'wm-detail-fields'});
+  for (const {key, label, type, hint} of ITEM_DETAILS) {
+    const field = grid.createEl('label', {cls:'wm-field wm-field-'+key, text:label});
+    const attr = {type};
+    if (hint) attr.placeholder = hint;
+    if (key === 'price') Object.assign(attr, {min:'0',step:'0.01',inputmode:'decimal'});
+    const input = field.createEl('input', {attr});
+    input.value = detailText(original[key]);
+    // Keep a legacy value intact if the native input cannot represent it.
+    inputs.push({key, input, initial:input.value});
+  }
+  return () => {
+    const changes = {};
+    for (const {key,input,initial} of inputs) {
+      if (input.value === initial) continue;
+      changes[key] = parseDetail(key, input.value);
+    }
+    return changes;
+  };
+}
+
+class EditDetailsModal extends Modal {
+  constructor(app, item, onSaved) {
+    super(app);
+    this.item = item;
+    this.onSaved = onSaved;
+  }
+  onOpen() {
+    this.modalEl.addClass('wearmuse-modal');
+    this.titleEl.setText(this.item.name);
+    const form = this.contentEl.createEl('form');
+    const getChanges = detailFields(form, this.item);
+    const save = form.createEl('button', {text:'保存修改',cls:'wm-action wm-primary wm-full',attr:{type:'submit'}});
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      save.disabled = true;
+      try {
+        const changes = getChanges();
+        if (!Object.keys(changes).length) { this.close(); return; }
+        await this.app.fileManager.processFrontMatter(this.item.file, fm => {
+          patchDetails(fm, this.item, changes);
+        });
+        this.close();
+        this.onSaved(changes);
+        new Notice('单品信息已更新。');
+      } catch (error) {
+        save.disabled = false;
+        new Notice('保存失败：' + error.message);
+      }
+    };
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
 class DetailModal extends Modal {
   constructor(app, item) { super(app); this.item = item; }
-  onOpen() {
+  onOpen() { this.render(); }
+  render() {
     const i = this.item;
     this.modalEl.addClass('wearmuse-modal');
     this.titleEl.setText(i.name);
     const body = this.contentEl;
+    body.empty();
     displayPhoto(body, this.app, i);
-    for (const [key,value] of [['分类',categoryLabel(i.category)],['颜色',i.color],['季节',i.season],['风格',i.style],['备注',i.notes]]) {
-      if (!value) continue;
+    const details = ITEM_DETAILS.map(({key,label}) => [label, detailText(i[key])]);
+    for (const [key,value] of [['分类',categoryLabel(i.category)],['颜色',i.color],['季节',i.season],['风格',i.style],...details,['备注',i.notes]]) {
+      if (!detailText(value)) continue;
       const row = body.createDiv({cls:'wm-detail-row'});
       row.createSpan({text:key});
       row.createSpan({text:value});
     }
+    const label = details.every(([,value]) => value) ? '编辑信息' : '补充信息';
+    action(body, label, 'pencil', () => new EditDetailsModal(this.app, i, changes => {
+      Object.assign(i, changes);
+      this.render();
+    }).open(), 'wm-edit-details', label);
     action(body, '打开 Markdown 笔记', 'file-text', async () => {
       try {
         await this.app.workspace.getLeaf('tab').openFile(i.file);
@@ -246,7 +311,7 @@ class AddModal extends Modal {
     const fields = {};
     for (const [key, name, hint] of [
       ['name','名称','例如，挂脖针织背心'],['category','分类'],['color','颜色','米白'],
-      ['season','季节','春季、秋季'],['style','风格','休闲'],['notes','备注','面料、版型或搭配建议']
+      ['season','季节','春季、秋季'],['style','风格','休闲'],['notes','备注','穿着感受或搭配建议']
     ]) {
       const label = form.createEl('label',{cls:'wm-field wm-field-'+key, text:name});
       if (key === 'category') {
@@ -256,6 +321,10 @@ class AddModal extends Modal {
       }
     }
     fields.name.required = true;
+    const optional = form.createEl('details', {cls:'wm-optional'});
+    const summary = optional.createEl('summary', {text:'价格、购买日期、材质、版型'});
+    summary.createSpan({text:'选填'});
+    const getDetails = detailFields(optional);
     const save = form.createEl('button',{text:'保存单品',cls:'wm-action wm-primary wm-full',attr:{type:'submit'}});
     form.onsubmit = async event => {
       event.preventDefault();
@@ -264,7 +333,7 @@ class AddModal extends Modal {
       const data = Object.fromEntries(Object.entries(fields).map(([k,el]) => [k,el.value.trim()]));
       save.disabled = true;
       try {
-        await this.plugin.createItem(data, photo.files?.[0]);
+        await this.plugin.createItem({...data,...getDetails()}, photo.files?.[0]);
         this.close();
         new Notice('单品已保存。');
       } catch(e) { new Notice('保存失败：'+String(e)); save.disabled = false; }

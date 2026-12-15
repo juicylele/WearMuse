@@ -302,10 +302,36 @@
 }
 .wearmuse-modal .wm-field textarea {padding-block: 9px; height: 65px; resize: vertical;}
 .wearmuse-modal .wm-field :focus {border-color: var(--wm-ink);}
-.wm-upload {display: flex; position: relative; align-items: center; justify-content: space-evenly; height: min(145px,20vh); border-radius: 0; background: var(--wm-panel);}
+.wm-upload {display: flex; position: relative; align-items: center; justify-content: space-evenly; height: min(125px,17vh); border-radius: 0; background: var(--wm-panel);}
 .wm-upload input[type=file] {position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;}
 .wm-upload img {max-width: 55%; height: 100%; object-fit: contain;}
 @media (max-width: 540px) {
   .modal.wearmuse-modal {padding: 19px;}
   .wearmuse-root .wm-search input[type=search], .wearmuse-modal .wm-field :is(input,select,textarea) {font-size: 16px;}
+}
+
+/* Purchase and garment details can be skipped at capture time. */
+.wearmuse-modal .modal-content {min-height:0;overflow-y:auto;}
+.wearmuse-modal .wm-optional {
+  grid-column:1/-1;
+  margin:0;
+  min-width:0;
+  border-block:1px solid var(--wm-rule);
+}
+.wearmuse-modal .wm-optional summary {
+  cursor:pointer;
+  font-size:13px;
+  font-weight:500;
+  line-height:1.6;
+  padding-block:11px;
+  color:var(--wm-ink);
+}
+.wm-optional summary span {float:right; color:var(--wm-muted);font-size:12px;}
+.wm-detail-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 15px;}
+.wm-optional .wm-detail-fields {padding:4px 0 16px;}
+.wearmuse-modal .wm-detail-fields input[type=date] {display:block;max-width:100%;}
+.wearmuse-modal button.wm-edit-details {width:100%;border:1px solid var(--wm-rule);margin-top:16px;}
+.wearmuse-modal .wm-edit-details + button.wm-full {margin-top:10px;}
+@media(max-width:395px) {
+  .wm-detail-fields {grid-template-columns:minmax(0,1fr);}
 }

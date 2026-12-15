@@ -7,6 +7,7 @@ const fs = require('node:fs');
 class Element {
   children = [];
   dataset = {};
+  value = "";
   attrs = {};
   classList = { toggle: (key, flag = !this[key]) => { this[key] = flag; return flag; } };
   createEl(tag, opts = {}) {
@@ -145,4 +146,67 @@ test('category counts refresh and unrecognized colors stay as written', async()=
   items.pop();
   view.refresh();
   assert.equal(view.tabs.children[0].find('wm-quantity').text,'1');
+});
+
+test('capture leaves all four fields optional, including a partial purchase record',async()=>{
+  const {view,plugin,modals}=setup();
+  const saved=[];
+  plugin.createItem=async item=>saved.push(item);
+  await view.onOpen();
+  for (const fill of [false,true]) {
+    view.contentEl.find('wm-add').onclick();
+    const form=modals[0].contentEl.find('wm-form');
+    const optional=form.find('wm-optional');
+    assert.equal(optional.tag,'details');
+    assert.ok(!optional.open);
+    form.find('wm-field-name').children[0].value='开衫';
+    for(const key of ['price','purchaseDate','material','fit']) {
+      const field=optional.find('wm-field-'+key).children[0];
+      assert.ok(!field.required);
+      assert.equal(field.value,'');
+    }
+    if(fill) {
+      optional.find('wm-field-price').children[0].value='0';
+      optional.find('wm-field-material').children[0].value='羊毛';
+    }
+    await form.onsubmit({preventDefault(){}});
+  }
+  for(const key of ['price','purchaseDate','material','fit']) assert.ok(!(key in saved[0]));
+  assert.equal(saved[1].price,0);
+  assert.equal(saved[1].material,'羊毛');
+  assert.ok(!('purchaseDate' in saved[1]));
+});
+
+test('edit a legacy item, then clear only the requested property',async()=>{
+  const {view,plugin,modals,items}=setup();
+  const fm={type:'clothing',name:'毛衣',image:'a.png',tags:['自定义'],notes:'保留'};
+  let writes=0;
+  plugin.app.fileManager={processFrontMatter:async(file,cb)=>{
+    assert.equal(file,items[0].file);
+    cb(fm);
+    writes++;
+  }};
+  await view.onOpen();
+  view.grid.children[0].onclick();
+  const detail=modals[0].contentEl;
+  async function edit(values){
+    detail.find('wm-edit-details').onclick();
+    const form=modals[1].contentEl.children[0];
+    for(const [key,value] of Object.entries(values)){
+      form.find('wm-field-'+key).children[0].value=value;
+    }
+    await form.onsubmit({preventDefault(){}});
+    assert.equal(modals.length,1);
+  }
+  await edit({price:'99.90',purchaseDate:'2026-11-01',material:'羊毛',fit:'宽松'});
+  assert.equal(fm.price,99.9);
+  assert.equal(detail.find('wm-edit-details').children[1].text,'编辑信息');
+  assert.ok(detail.children.some(row=>row.children[1]?.text==='宽松'));
+  await edit({});
+  assert.equal(writes,1);
+  fm.notes='并发修改';
+  await edit({price:''});
+  assert.equal(writes,2);
+  assert.deepEqual(fm,{type:'clothing',name:'毛衣',image:'a.png',tags:['自定义'],notes:'并发修改',
+    purchaseDate:'2026-11-01',material:'羊毛',fit:'宽松'});
 });
