@@ -1,0 +1,18 @@
+# Dependencies, build output and local settings
+node_modules/
+/main.js
+dist/
+*.zip
+data.json
+.obsidian/
+.DS_Store
+.env
+.env.*
+*.log
+
+# Keep private test vaults, clothing photos and AI exports out of Git
+/Closet/
+/vault/
+/test-vault/
+wearmuse-export*.json
+wardrobe-index.json
