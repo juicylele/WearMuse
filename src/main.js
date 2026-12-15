@@ -12,6 +12,14 @@ function freePath(vault, folder, stem, ext) {
   do { path = normalizePath(`${folder}/${stem}${n ? '-' + n : ''}.${ext}`); n++; } while (vault.getAbstractFileByPath(path));
   return path;
 }
+async function storePhoto(plugin, name, photo) {
+  const vault = plugin.app.vault;
+  const ext = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}[photo.type];
+  if (!ext || photo.size > 20*1024*1024) throw new Error('请选择不超过 20 MB 的 JPEG、PNG、WebP 或 GIF 图片。');
+  await ensureFolder(vault,plugin.settings.imageFolder);
+  return vault.createBinary(freePath(vault,plugin.settings.imageFolder,safeName(name),ext),await photo.arrayBuffer());
+}
+
 class ClosetSettings extends PluginSettingTab {
   constructor(plugin) {super(plugin.app,plugin);this.plugin=plugin;}
   display() {
@@ -22,6 +30,22 @@ class ClosetSettings extends PluginSettingTab {
         if (!v || v.split('/').some(s => !s || s === '.' || s === '..' || s.startsWith('.')) || /[\\:*?"<>|\x00-\x1f]/.test(v)) return;
         this.plugin.settings[key] = normalizePath(v); await this.plugin.saveData(this.plugin.settings); this.plugin.refresh(); this.plugin.scheduleIndex();
       }));
+    }
+    for (const [key,label,example] of [['categories','自定义分类','包袋、首饰'],['fields','自定义属性','品牌、尺码、购买渠道']]) {
+      let raw = (this.plugin.settings[key] || []).join('、');
+      new Setting(this.containerEl).setName(label)
+        .setDesc('用顿号分隔，保存后可在单品中填写。移除设置会保留原笔记内容。')
+        .addText(t=>t.setPlaceholder(example).setValue(raw).onChange(value=>{raw=value;}))
+        .addButton(b=>b.setButtonText('保存').onClick(async()=>{
+          const values = [...new Set(tags(raw))];
+          const bad = values.find(v=>key === 'fields' ? !attributeKey(v) : v === '全部' || v === '__unset__');
+          if (bad) return new Notice('名称不可用，请换一个名称 ' + bad);
+          this.plugin.settings[key] = values;
+          await this.plugin.saveData(this.plugin.settings);
+          this.plugin.refresh();
+          this.plugin.scheduleIndex();
+          new Notice(label+'已保存');
+        }));
     }
     new Setting(this.containerEl)
       .setName('自动更新 AI 索引')
@@ -42,6 +66,8 @@ module.exports = class WearMuse extends Plugin {
     this.addCommand({id:'open-closet',name:'打开衣柜',callback:()=>this.openView()});
     this.addCommand({id:'add-clothing',name:'添加单品',callback:()=>new AddModal(this).open()});
     this.addCommand({id:'export-context',name:'导出 AI 清单',callback:()=>this.exportContext().catch(e=>new Notice(String(e)))});
+    this.addCommand({id:'import-closet',name:'批量导入衣柜',callback:()=>new ImportModal(this).open()});
+    this.addCommand({id:'export-gallery',name:'导出清单和图册',callback:()=>new ExportModal(this).open()});
     this.addCommand({id:'sync-index',name:'更新 AI 索引',callback:()=>this.syncIndex(true).catch(e=>new Notice(String(e)))});
     this.addSettingTab(new ClosetSettings(this));
     let timer;
@@ -75,7 +101,7 @@ module.exports = class WearMuse extends Plugin {
     return this.app.vault.getMarkdownFiles().filter(f => isWithin(f.path,this.settings.folder)).flatMap(file => {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
       if (fm?.type !== 'clothing') return [];
-      return [{file,path:file.path,name:stringValue(fm.name)||file.basename,category:stringValue(fm.category),color:stringValue(fm.color),season:stringValue(fm.season),style:stringValue(fm.style),image:stringValue(fm.image),notes:stringValue(fm.notes),...readDetails(fm),...readWear(fm)}];
+      return [{file,path:file.path,name:stringValue(fm.name)||file.basename,category:stringValue(fm.category),color:stringValue(fm.color),season:stringValue(fm.season),style:stringValue(fm.style),image:stringValue(fm.image),notes:stringValue(fm.notes),attributes:readAttributes(fm,this.settings.fields),...readDetails(fm),...readWear(fm)}];
     });
   }
   async createItem(item,photo) {
@@ -83,15 +109,12 @@ module.exports = class WearMuse extends Plugin {
     await ensureFolder(vault,this.settings.folder);
     let createdPhoto;
     try {
-      if(photo) {
-        const ext = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'}[photo.type];
-        if (!ext || photo.size>20*1024*1024) throw new Error('请选择不超过 20 MB 的 JPEG、PNG、WebP 或 GIF 图片。');
-        await ensureFolder(vault,this.settings.imageFolder);
-        data.image=freePath(vault,this.settings.imageFolder,safeName(data.name),ext);
-        createdPhoto=await vault.createBinary(data.image,await photo.arrayBuffer());
+      if (photo) {
+        createdPhoto = await storePhoto(this, data.name, photo);
+        data.image = createdPhoto.path;
       }
       await vault.create(freePath(vault,this.settings.folder,safeName(data.name),'md'),toNote(data));
-    } catch(e) {if(createdPhoto) {try {await vault.delete(createdPhoto);} catch {new Notice('图片目录中有一张未关联的图片。');}} throw e;}
+    } catch(e) {if(createdPhoto) {try {await vault.trash(createdPhoto,false);} catch {new Notice('图片目录中有一张未关联的图片。');}} throw e;}
   }
   async syncIndex(notify = false) {
     const vault = this.app.vault;
@@ -122,7 +145,8 @@ module.exports = class WearMuse extends Plugin {
     if (notify) new Notice('AI 索引已更新至 ' + path);
     return path;
   }
-  async exportContext() {
+  async exportContext(choose = false) {
+    if (choose) return new ExportModal(this).open();
     const vault=this.app.vault; await ensureFolder(vault,this.settings.folder);
     const data = makeContext(this.items());
     const path = freePath(vault,this.settings.folder,'wearmuse-export','json');

@@ -56,8 +56,9 @@ class ClosetView extends ItemView {
     head.createEl('h2', {cls:'wm-title',text:'WearMuse'});
     this.searchButton = action(head, '搜索单品', 'search', () => this.toggleSearch(), 'wm-find');
     this.searchButton.setAttribute('aria-expanded', 'false');
-    action(head, '导出全部单品的 AI 清单', 'download', () =>
-      this.plugin.exportContext().catch(e => new Notice(String(e))), 'wm-export', '导出清单');
+    action(head, '批量导入衣柜','upload',()=>new ImportModal(this.plugin).open(),'wm-import');
+    action(head, '导出衣柜', 'download', () =>
+      this.plugin.exportContext(true).catch(e => new Notice(String(e))), 'wm-export', '导出衣柜');
     action(head, '添加单品', 'plus', () => new AddModal(this.plugin).open(), 'wm-add', '添加单品');
 
     this.search = page.createDiv({cls:'wm-search'});
@@ -129,7 +130,7 @@ class ClosetView extends ItemView {
       const label = categoryLabel(item.category);
       if (label) categories.set(label, (categories.get(label) || 0) + 1);
     }
-    const labels = [...new Set([...Object.values(CATEGORY_LABELS), ...categories.keys()])].filter(c => categories.has(c));
+    const labels = [...new Set([...Object.values(CATEGORY_LABELS), ...(this.plugin.settings?.categories||[]), ...categories.keys()])].filter(c => categories.has(c));
     if (!categories.has(this.criteria.category)) this.criteria.category = '';
     const left = this.tabs.scrollLeft;
     this.tabs.empty();
@@ -188,7 +189,7 @@ class ClosetView extends ItemView {
       const cpw = costPerWear(item);
       const extra = [item.season, item.style, count ? `穿 ${count} 次` : '', cpw !== undefined ? `¥${cpw}/次` : ''].filter(Boolean);
       if (extra.length) caption.createSpan({cls:'wm-extra',text:extra.join('　')});
-      card.onclick = () => new DetailModal(this.app, item).open();
+      card.onclick = () => new DetailModal(this.plugin, item).open();
     }
   }
   async onClose() {
@@ -297,44 +298,10 @@ function detailFields(parent, original = {}) {
   };
 }
 
-class EditDetailsModal extends Modal {
-  constructor(app, item, onSaved) {
-    super(app);
-    this.item = item;
-    this.onSaved = onSaved;
-  }
-  onOpen() {
-    this.modalEl.addClass('wearmuse-modal');
-    this.titleEl.setText(this.item.name);
-    const form = this.contentEl.createEl('form',{cls:'wm-edit-form'});
-    const getChoices = choiceFields(form, this.item);
-    const getChanges = detailFields(form, this.item);
-    const save = form.createEl('button', {text:'保存修改',cls:'wm-action wm-primary wm-full',attr:{type:'submit'}});
-    form.onsubmit = async event => {
-      event.preventDefault();
-      if (save.disabled) return;
-      save.disabled = true;
-      try {
-        const changes = {...getChoices(),...getChanges()};
-        if (!Object.keys(changes).length) { this.close(); return; }
-        await this.app.fileManager.processFrontMatter(this.item.file, fm => {
-          patchDetails(fm, this.item, changes);
-        });
-        this.close();
-        this.onSaved(changes);
-        new Notice('单品信息已更新。');
-      } catch (error) {
-        save.disabled = false;
-        new Notice('保存失败：' + error.message);
-      }
-    };
-  }
-  onClose() { this.contentEl.empty(); }
-}
-
 class DetailModal extends Modal {
-  constructor(app, item) {
-    super(app);
+  constructor(plugin, item) {
+    super(plugin.app);
+    this.plugin = plugin;
     this.item = item;
     const now = new Date();
     this.calYear = now.getFullYear();
@@ -435,18 +402,18 @@ class DetailModal extends Modal {
     body.empty();
     displayPhoto(body, this.app, i);
     const details = ITEM_DETAILS.map(({key,label}) => [label, detailText(i[key])]);
-    for (const [key,value] of [['分类',categoryLabel(i.category)],['颜色',i.color],['季节',i.season],['风格',i.style],...details,['备注',i.notes]]) {
+    for (const [key,value] of [['分类',categoryLabel(i.category)],['颜色',i.color],['季节',i.season],['风格',i.style],...details,...Object.entries(i.attributes||{}),['备注',i.notes]]) {
       if (!detailText(value)) continue;
       const row = body.createDiv({cls:'wm-detail-row'});
       row.createSpan({text:key});
       row.createSpan({text:value});
     }
-    this.renderWearCalendar(body);
     const label = details.every(([,value]) => value) ? '编辑信息' : '补充信息';
-    action(body, label, 'pencil', () => new EditDetailsModal(this.app, i, changes => {
+    action(body, label, 'pencil', () => new AddModal(this.plugin, i, changes => {
       Object.assign(i, changes);
       this.render();
     }).open(), 'wm-edit-details', label);
+    this.renderWearCalendar(body);
     action(body, '打开 Markdown 笔记', 'file-text', async () => {
       try {
         await this.app.workspace.getLeaf('tab').openFile(i.file);
@@ -457,13 +424,60 @@ class DetailModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+function customFields(parent, plugin, original) {
+  const fields = (plugin.settings?.fields || []).filter(attributeKey);
+  if (!fields.length) return () => ({});
+  const optional = parent.createEl('details',{cls:'wm-optional wm-attributes'});
+  optional.createEl('summary',{text:'自定义属性'}).createSpan({text:'选填'});
+  const grid = optional.createDiv({cls:'wm-detail-fields'});
+  const inputs = fields.map(key=>{
+    const field = grid.createEl('label',{cls:'wm-field',text:key});
+    const el = field.createEl('input',{attr:{type:'text'}});
+    el.value = detailText(original.attributes?.[key]);
+    return {key,el,initial:el.value};
+  });
+  return () => Object.fromEntries(inputs.filter(x=>x.el.value.trim() !== x.initial)
+    .map(x=>[x.key,x.el.value.trim() || undefined]));
+}
+
+function categoryField(title, plugin, original) {
+  const box = title.createDiv({cls:'wm-field wm-field-category'});
+  box.createSpan({text:'分类'});
+  const all = new Map(Object.entries(CATEGORY_LABELS));
+  if (original === '') all.set('__unset__','未分类');
+  for (const key of [...(plugin.settings?.categories || []), ...plugin.items().map(i=>i.category), original]) {
+    if (key && !all.has(key) && !Object.values(CATEGORY_LABELS).includes(key)) all.set(key,key);
+  }
+  if (original && !all.has(original)) all.set(original,original);
+  const select = dropdown(box,'分类',[...all,['','＋ 自定义分类']],original === '' ? '__unset__' : original || 'Top',v=>{
+    custom.hidden = Boolean(v);
+    custom.required = !v;
+    if (!v) custom.focus();
+  });
+  const custom = box.createEl('input',{attr:{type:'text',placeholder:'输入分类','aria-label':'自定义分类'}});
+  custom.hidden = true;
+  return () => {
+    if (select.value === '__unset__') return '';
+    if (select.value) return select.value;
+    const value = custom.value.trim();
+    if (!value || value === '全部' || value === '__unset__') throw new Error('请填写分类名称。');
+    return value;
+  };
+}
+
 class AddModal extends Modal {
-  constructor(plugin) { super(plugin.app); this.plugin = plugin; }
+  constructor(plugin, item, onSaved) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.item = item;
+    this.onSaved = onSaved;
+  }
   onOpen() {
     this.modalEl.addClass('wearmuse-modal');
     this.modalEl.addClass('wm-add-modal');
-    this.titleEl.setText('添加单品');
-    const form = this.contentEl.createEl('form',{cls:'wm-form'});
+    const original = this.item || {};
+    this.titleEl.setText(this.item ? '编辑单品' : '添加单品');
+    const form = this.contentEl.createEl('form',{cls:this.item ? 'wm-form wm-edit-form' : 'wm-form'});
     const media = form.createDiv({cls:'wm-media'});
     const upload = media.createEl('label',{cls:'wm-upload'});
     const preview = upload.createDiv({cls:'wm-placeholder'});
@@ -471,13 +485,20 @@ class AddModal extends Modal {
     preview.createSpan({text:'选择照片'});
     const photo = upload.createEl('input',{attr:{type:'file',accept:'image/jpeg,image/png,image/webp,image/gif','aria-label':'单品图片'}});
     let picture;
+    let clearImage = false;
     const remove = action(media, '移除照片', 'x', () => {
       this.clearPreview();
       picture = undefined;
+      clearImage = true;
       preview.hidden = false;
       remove.hidden = true;
     }, 'wm-remove-photo');
-    remove.hidden = true;
+    remove.hidden = !original.image;
+    const old = original.image && this.app.vault.getAbstractFileByPath(original.image);
+    if (old instanceof TFile) {
+      preview.hidden = true;
+      this.thumbnail = upload.createEl('img',{attr:{src:this.app.vault.getResourcePath(old),alt:'点击更换照片'}});
+    }
     const selectPhoto = file => {
       if (!file) return;
       if (file.size > 20 * 1024 * 1024 || !['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)) {
@@ -486,6 +507,7 @@ class AddModal extends Modal {
       }
       this.clearPreview();
       picture = file;
+      clearImage = false;
       this.url = URL.createObjectURL(file);
       this.thumbnail = upload.createEl('img',{attr:{src:this.url,alt:'照片预览'}});
       preview.hidden = true;
@@ -505,30 +527,67 @@ class AddModal extends Modal {
     const name = title.createEl('label',{cls:'wm-field wm-field-name',text:'名称'})
       .createEl('input',{attr:{type:'text',placeholder:'例如，挂脖针织背心'}});
     name.required = true;
-    const category = dropdown(title.createEl('label',{cls:'wm-field wm-field-category',text:'分类'}),
-      '分类', Object.entries(CATEGORY_LABELS), 'Top', () => {});
-    const getChoices = choiceFields(info);
+    name.value = original.name || '';
+    const getCategory = categoryField(title, this.plugin, this.item ? original.category || '' : undefined);
+    const getChoices = choiceFields(info, original);
     const notes = form.createEl('label',{cls:'wm-field wm-field-notes',text:'备注'})
       .createEl('textarea',{attr:{placeholder:'穿着感受或搭配建议'}});
+    notes.value = original.notes || '';
     const optional = form.createEl('details', {cls:'wm-optional'});
     const summary = optional.createEl('summary', {text:'价格、购买日期、材质、版型'});
     summary.createSpan({text:'选填'});
-    const getDetails = detailFields(optional);
-    const save = form.createEl('button',{text:'保存单品',cls:'wm-action wm-primary wm-full',attr:{type:'submit'}});
+    optional.open = Boolean(this.item);
+    const getDetails = detailFields(optional,original);
+    const getCustom = customFields(form,this.plugin,original);
+    const save = form.createEl('button',{text:this.item ? '保存修改' : '保存单品',cls:'wm-action wm-primary wm-full',attr:{type:'submit'}});
     form.onsubmit = async event => {
       event.preventDefault();
       if (save.disabled) return;
       if (!name.value.trim()) { new Notice('请输入单品名称。'); name.focus(); return; }
-      const data = {name:name.value.trim(),category:category.value,notes:notes.value.trim(),
-        color:'',season:'',style:'',...getChoices()};
       save.disabled = true;
       try {
-        await this.plugin.createItem({...data,...getDetails()}, picture);
-        this.close();
-        new Notice('单品已保存。');
+        const data = {name:name.value.trim(),category:getCategory(),notes:notes.value.trim()};
+
+        if (this.item) {
+          const changes = {...getChoices(),...getDetails()};
+          for (const [key,value] of Object.entries(data)) {
+            if (value !== detailText(original[key])) changes[key] = value;
+          }
+          if (clearImage && original.image) changes.image = undefined;
+          const attributes = getCustom();
+          if (Object.keys(changes).length || picture || Object.keys(attributes).length) {
+            const created = picture && await storePhoto(this.plugin, data.name, picture);
+            if (created) changes.image = created.path;
+            try {
+              await this.app.fileManager.processFrontMatter(original.file, fm => {
+                patchDetails(fm,original,changes,attributes);
+              });
+            } catch (e) {
+              if (created) {
+                try { await this.app.vault.trash(created,false); }
+                catch { new Notice('新照片未关联，请检查 ' + created.path); }
+              }
+              throw e;
+            }
+            if (original.image && Object.hasOwn(changes,'image')) {
+              try {
+                await this.app.vault.process(original.file, text=>replaceCover(text,original.image,changes.image));
+              } catch {
+                new Notice('已更新照片属性，请检查笔记正文里的封面。');
+              }
+            }
+          }
+          this.close();
+          this.onSaved({...changes, attributes:{...original.attributes,...attributes}});
+          new Notice('单品信息已更新。');
+        } else {
+          await this.plugin.createItem({...data,color:'',season:'',style:'',...getChoices(),...getDetails(),attributes:getCustom()}, picture);
+          this.close();
+          new Notice('单品已保存。');
+        }
       } catch(e) { new Notice('保存失败：'+String(e)); save.disabled = false; }
     };
-    name.focus();
+    if (!this.item) name.focus();
   }
   clearPreview() {
     if (this.url) URL.revokeObjectURL(this.url);

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<title>WearMuse 视口测试</title>
+<style>body{font:15px/1.6 system-ui}iframe{display:block;margin:12px 0;border:1px solid #bbb}pre{white-space:pre-wrap}</style>
+<h1>WearMuse 视口测试</h1>
+<p>使用内存中的模拟衣柜。检查小屏与桌面布局、编辑、导入和图片导出。</p>
+<pre id="out"></pre>
+<script>
+const report=document.querySelector('#out');
+const frames=new Map();
+window.onmessage=event=>{
+  if(!frames.has(event.source)) return;
+  report.textContent+=JSON.stringify(event.data)+'\n';
+};
+for (const [width,height] of [[320,650],[390,844],[430,932],[1120,870]]) {
+  const frame=document.createElement('iframe');
+  frame.width=width;
+  frame.height=height;
+  frame.title=width+' × '+height;
+  frame.src='fixture.html';
+  document.body.append(frame);
+  frames.set(frame.contentWindow,width);
+}
+</script></html>

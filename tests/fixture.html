@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{margin:0;--font-interface:"Noto Sans CJK SC",sans-serif;line-height:1.5}*{box-sizing:border-box}button{display:inline-flex;align-items:center;justify-content:center;background:white;border:none;padding:5px 10px;box-shadow:0 1px 2px #2223;border-radius:6px}svg{display:block}.view-content{height:100vh}.modal-container{display:grid;place-items:center;background:#1116;position:fixed;inset:0;z-index:10}.modal{width:95vw;max-height:94vh;display:flex;flex-direction:column}.modal-content{overflow:auto}.modal-title{margin-bottom:14px}.modal-header{display:flex;justify-content:space-between;align-items:baseline}.modal-header button{background:none;color:inherit;cursor:pointer;box-shadow:none;font-size:20px}::-webkit-scrollbar{width:0;height:0}
+</style>
+<link rel="stylesheet" href="../styles.css"/>
+<body class="theme-light"><div id="view" class="view-content"></div>
+<script>
+const proto=HTMLElement.prototype;
+proto.setText=function(t){this.textContent=t};
+proto.empty=function(){this.replaceChildren()};
+proto.addClass=function(c){this.classList.add(c)};
+proto.createEl=function(t,o={}){const e=document.createElement(t);if(o.cls)e.className=o.cls;if(o.text)e.textContent=o.text;for(const [k,v] of Object.entries(o.attr||{}))e.setAttribute(k,v);this.append(e);return e};
+proto.createSpan=function(o){return this.createEl('span',o)};proto.createDiv=function(o){return this.createEl('div',o)};
+const icons={download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',plus:'M12 5v14M5 12h14',search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6','sliders-horizontal':'M3 7h8m4 0h6M3 17h4m4 0h10M15 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',list:'M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3','layout-grid':'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',shirt:'M8 3 2 6l2 6 3-1v10h10V11l3 1 2-6-6-3a4 4 0 0 1-8 0Z','image-plus':'M17 3h5m-2-2v5M13 4H3v17h18v-9M3 16l6-6 10 11','file-text':'M5 3h9l5 5v13H5ZM14 3v6h5M8 13h8M8 17h6'};
+const events={};const tm={};
+function require(){
+return {setIcon(el,name){el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="'+(icons[name]||icons.plus)+'"/></svg>'},
+Plugin:class{constructor(){this.app=mock}register(){}registerEvent(){}addCommand(){}addSettingTab(){}async loadData(){}registerView(_,f){this.builder=f}addRibbonIcon(){}},
+ItemView:class{constructor(){this.app=mock;this.contentEl=document.querySelector('#view')}},
+TFolder:class{},TFile:class{},PluginSettingTab:class{},Notice:class{constructor(t){window.lastNotice=t}},
+Modal:class{constructor(app){this.app=app;this.container=document.body.createDiv({cls:'modal-container'});this.modalEl=this.container.createDiv({cls:'modal'});const row=this.modalEl.createDiv({cls:'modal-header'});this.titleEl=row.createDiv({cls:'modal-title'});row.createEl('button',{text:'×'}).onclick=()=>this.close();this.contentEl=this.modalEl.createDiv({cls:'modal-content'})}open(){this.onOpen()}close(){this.onClose();this.container.remove()}},
+normalizePath:p=>p
+}}
+let module={};
+</script>
+<script src="../main.js"></script>
+<script>
+const files={},writes={},metadata={};
+// This in-memory vault never accesses personal files.
+const mock={
+ vault:{getMarkdownFiles:()=>Object.values(files).filter(f=>f.path.endsWith('.md')),getAbstractFileByPath:p=>files[p],
+ getResourcePath:f=>f.url,createFolder:async p=>files[p]=Object.assign(new TFolder(),{path:p}),
+ readBinary:async f=>f.data,createBinary:async(p,b)=>files[p]=Object.assign(new TFile(),{path:p,stat:{size:b.byteLength},data:b,url:URL.createObjectURL(new Blob([b]))}),
+ create:async(p,s)=>{writes[p]=s;return files[p]=Object.assign(new TFile(),{path:p,stat:{mtime:1,ctime:1}});},
+ cachedRead:async f=>writes[f.path],process:async(f,fn)=>writes[f.path]=fn(writes[f.path]),modify:async(f,s)=>writes[f.path]=s},
+ metadataCache:{getFileCache:f=>({frontmatter:metadata[f.path]}),getFirstLinkpathDest:p=>files[p]},
+ fileManager:{processFrontMatter:async(f,cb)=>cb(metadata[f.path])}
+};
+const check=(v,label)=>{if(!v)throw Error(label)};
+const qa={width:innerWidth,overflow:[]};
+const $=s=>document.querySelector(s);
+const $$=s=>Array.from(document.querySelectorAll(s));
+const last=s=>$$(s).at(-1);
+function monitor(label){
+ for (let x of $$('.modal-content,.wm-form,.wm-cal-days,.wm-info,.wm-choices,.wm-head,.wm-bar,.wm-wear,.wm-page,.wm-import-results')) {
+   if (x.scrollWidth>x.clientWidth+1) qa.overflow.push([label,x.className,x.clientWidth,x.scrollWidth]);
+ }
+}
+(async()=>{
+ const plugin=new module.exports();
+ plugin.settings={...DEFAULTS,fields:['品牌','尺码'],categories:['包袋'],autoIndex:false};
+ const vault=mock.vault;
+ for(const p of ['Closet','Closet/Images','Old']) await vault.createFolder(p);
+ const a=document.createElement('canvas');a.width=230;a.height=260;let ctx=a.getContext('2d');ctx.fillStyle='rgb(175,87,53)';ctx.fillRect(0,0,230,260);
+ const bytes=Uint8Array.from(atob(a.toDataURL().split(',')[1]),ch=>ch.charCodeAt(0)).buffer;
+ const pic=await vault.createBinary('Closet/Images/example.png',bytes);
+ const f=await vault.create('Closet/example.md',toNote({image:pic.path})); f.basename='example';
+ const fm=metadata[f.path]={type:'clothing',name:'一件非常非常长的名字用于测试手机排版的羊毛开衫',image:pic.path,category:'Top',color:'米白色、黑色',price:499,wearCount:4,wearDates:['2024-01-01'],品牌:'已有'};
+ const view=new ClosetView({},plugin);await view.onOpen();monitor('home');
+ $('.wm-filter').click();monitor('filter');$('.wm-card').click();monitor('detail');
+ check($$('.wm-cal-month').length===12,'no calendar');
+ $('.wm-edit-details').click();
+ check($('.wm-media img') && $('.wm-field-name input').value===fm.name,'prefill');
+ $('.wm-field-name input').value='测试新名';const sel=$('.wm-field-category select');
+ sel.value='';sel.onchange();$('.wm-field-category input').value='新款分类';
+ $('.wm-attributes').open=true; $$('.wm-attributes input')[1].value='XS';
+ $('.wm-field-notes textarea').value='保留记录';
+ const file=new File([bytes],'replacement.png',{type:'image/png'});
+ $('.wm-upload').ondrop({preventDefault(){},stopPropagation(){},dataTransfer:{files:[file]}});
+ monitor('edit');
+ await $('.wm-form').onsubmit({preventDefault(){}});
+ check(fm.category==='新款分类'&&fm.name==='测试新名'&&fm.image!==pic.path&&files[fm.image]&&files[pic.path]&&fm.尺码==='XS'&&fm.wearCount===4&&fm.品牌==='已有','edit '+JSON.stringify(fm));
+ check($('.wm-wear-meta').textContent.includes('124.75'),'calendar cost');
+ check(writes[f.path].includes('![['+fm.image+']]'),'cover link');
+ qa.edit=true;$('.modal-header button').click();
+ $('.wm-add').click();monitor('add');
+ check($$('.wm-field-color .wm-swatch').length===20,'palette');
+ $('.modal-header button').click();
+ await vault.create('Old/summer.md','Type:: coat\nPrice:: 12\n图片:: ![[Closet/Images/example.png]]\n次数:: 5\n'); files['Old/summer.md'].basename='summer';
+ $('.wm-import').click();
+ $('.modal select').value='Old';await $('.wm-preview').onclick();monitor('preview');
+ check($('.wm-import-list input').checked,'preview');
+ await $('.wm-import-results button.wm-primary').onclick();
+ check(writes['Closet/summer.md']?.includes('wearCount: 5'),'import');
+ qa.imported=true;$('.modal-header button').click();
+ await plugin.syncIndex();
+ check(JSON.parse(writes['Closet/wearmuse-index.json']).items[0].wearCount===4,'index');
+ await $('.wm-export').onclick();monitor('export');
+ const gallery=$('.wm-gallery');await gallery.onclick();
+ const json=Object.keys(writes).find(p=>p.endsWith('/wearmuse.json'));
+ check(json,'export '+$('.wm-help').textContent);
+ const entry=JSON.parse(writes[json]).items[0];
+ check(entry.photoAvailable && entry.attributes.尺码==='XS' && entry.wearCount===4,'manifest');
+ const sheet=files[json.replace('wearmuse.json',entry.photoSheet)];
+ const im=document.createElement('img');im.src=sheet.url;await im.decode();
+ ctx.drawImage(im,0,0); const px=ctx.getImageData(210,210,1,1).data;
+ check(Math.abs(px[0]-175)<5 && Math.abs(px[1]-87)<5,'photo pixels');
+ qa.gallery=sheet.stat.size;qa.status=qa.overflow.length?'overflow':'ok';parent.postMessage(qa,'*');
+})().catch(e=>{qa.error=String(e)+' '+(e.stack||'').slice(0,150);parent.postMessage(qa,'*')});
+</script></body></html>

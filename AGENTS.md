@@ -9,6 +9,8 @@
 - 推荐穿搭时，**只使用清单中存在的单品**；可优先考虑 `wearCount` 较低或 `costPerWear` 较高的单品。
 - `image` 字段是相对于 Vault 根目录的路径，不是图片二进制内容。
 
+若用户提供了手动导出的 JPG 图册，按 `photoSheet` 和 `photoId` 将清单与对应的编号图片配对。`photoAvailable` 为 false 的单品仅依据文字属性判断。已配置的自定义属性在 JSON 的 `attributes` 中，在 Markdown 中对应顶层属性。改名保留原笔记路径。
+
 ## 2. 新购入单品（新增 Markdown）
 
 当用户说「我买了新衣服」时，在 `Closet/` 下新建 `<安全文件名>.md`（重名自动加 `-1`、`-2`），YAML Frontmatter 必须严格遵守以下格式：
@@ -34,7 +36,7 @@ fit: "宽松"
 
 字段约束：
 - `type` 必须为 `clothing`。
-- `category` 必须为以下之一：`Top`、`Bottom`、`Dress`、`Outerwear`、`Shoes`、`Accessory`、`Other`。
+- `category` 优先沿用已有分类。内置值包括 `Top`、`Bottom`、`Dress`、`Outerwear`、`Shoes`、`Accessory`、`Other`，也允许用户自定义的分类名。
 - `color`、`season`、`style` 支持多选，用中文顿号 `、` 连接；未知可留空字符串 `""`。
 - `price`（非负数字，最多两位小数）、`purchaseDate`（`YYYY-MM-DD`）、`material`、`fit` 均为选填，未提供时不要写入空字段。
 - 新买未穿的衣服无需写 `wearCount` 和 `wearDates`。

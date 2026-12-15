@@ -123,16 +123,42 @@ function buildWearCalendar(wearDates, year, month) {
   return {year, month, total: dates.length, yearTotal, monthTotal: monthTotals[month - 1], months, days};
 }
 
+const BASE_FIELDS = ['name','category','color','season','style','image','notes'];
+const RESERVED = new Set([
+  ...BASE_FIELDS, ...ITEM_DETAILS.map(f=>f.key), 'wearCount','wearDates','lastWorn','costPerWear',
+  'type','path','file','position','tags','aliases','cssclasses','attributes','wearmuseSource',
+  'constructor','prototype','__proto__','null','true','false','yes','no','on','off'
+].map(k=>k.toLowerCase()));
+function attributeKey(name) {
+  return typeof name === 'string' && /^[\p{L}_][\p{L}\p{N}_ -]{0,49}$/u.test(name) &&
+    name === name.trim() && !RESERVED.has(name.toLowerCase());
+}
+function readAttributes(fm, fields = []) {
+  return Object.fromEntries(fields.filter(key=>attributeKey(key) && Object.hasOwn(fm,key) &&
+    ['string','number','boolean'].includes(typeof fm[key]) && detailText(fm[key])).map(key=>[key,fm[key]]));
+}
+
 // Never rewrite unrelated properties or an unchanged field edited in another view.
-function patchDetails(fm, original, changes) {
+function patchDetails(fm, original, changes, attributes = {}) {
   if (fm.type !== 'clothing') throw new Error('这篇笔记已不是衣柜单品。');
   const patch = [];
-  for (const {key,label} of [...ITEM_DETAILS, ...CHOICES]) {
+  const identity = [{key:'name',label:'名称'},{key:'category',label:'分类'},{key:'image',label:'照片'},{key:'notes',label:'备注'}];
+  for (const {key,label} of [...ITEM_DETAILS, ...CHOICES, ...identity]) {
     if (!Object.prototype.hasOwnProperty.call(changes,key)) continue;
-    if (detailText(fm[key]) !== detailText(original[key])) {
+    const current = key === 'name' ? fm.name || original.file?.basename : fm[key];
+    if (detailText(current) !== detailText(original[key])) {
       throw new Error(label + '已被修改，请重新打开单品。');
     }
+    if (key === 'name' && !detailText(changes.name)) throw new Error('请输入单品名称。');
     patch.push([key,parseDetail(key, changes[key])]);
+  }
+  for (const [key,value] of Object.entries(attributes)) {
+    if (!attributeKey(key)) throw new Error('不可用的属性名称 ' + key);
+    if ((fm[key] != null && typeof fm[key] === 'object') ||
+        detailText(fm[key]) !== detailText(original.attributes?.[key])) {
+      throw new Error(key + ' 已变化或为复杂属性，请打开笔记编辑。');
+    }
+    patch.push([key,detailText(value) || undefined]);
   }
   for (const [key,value] of patch) {
     if (value === undefined) delete fm[key];
@@ -150,9 +176,25 @@ function readDetails(item) {
   return values;
 }
 
+function coverLine(image) {
+  return image && !/[\r\n\[\]|#^]/.test(image) ? '![[' + image + ']]' : '';
+}
+
+function replaceCover(text, previous, next) {
+  const old = coverLine(previous);
+  const replacement = coverLine(next);
+  if (!old || (next && !replacement)) return text;
+  // Change only the standard stand-alone cover immediately after frontmatter.
+  return text.replace(/^(---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n(?:[ \t]*\r?\n)*)([^\r\n]*)/,
+    (whole, head, first) => first === old ? head + replacement : whole);
+}
+
 function toNote(item) {
-  const fields = ['name','category','color','season','style','image','notes'];
-  const props = Object.fromEntries(fields.map(k => [k,stringValue(item[k])]));
+  const props = Object.fromEntries(BASE_FIELDS.map(k => [k,stringValue(item[k])]));
+  for (const [key,value] of Object.entries(item.attributes || {})) {
+    if (attributeKey(key) && detailText(value)) props[key] = value;
+  }
+  if (item.wearmuseSource) props.wearmuseSource = item.wearmuseSource;
   for (const {key} of ITEM_DETAILS) {
     const value = parseDetail(key, item[key]);
     if (value !== undefined) props[key] = value;
@@ -160,10 +202,12 @@ function toNote(item) {
   const wear = readWear(item);
   if (wear.wearCount !== undefined) props.wearCount = wear.wearCount;
   if (wear.wearDates !== undefined) props.wearDates = wear.wearDates;
-  return ['---', 'type: clothing', ...Object.entries(props).map(([k,v]) => `${k}: ${JSON.stringify(v)}`), '---', '', ''].join('\n');
+  return ['---', 'type: clothing', ...Object.entries(props).map(([k,v]) =>
+    `${Object.hasOwn(item.attributes || {},k) ? JSON.stringify(k) : k}: ${JSON.stringify(v)}`), '---', '',
+    ...(coverLine(item.image) ? [coverLine(item.image)] : []), ''].join('\n');
 }
 function matches(item, query, category) {
-  return (!category || item.category === category) && [item.name,item.category,categoryLabel(item.category),item.color,item.season,item.style,item.notes,...ITEM_DETAILS.map(({key})=>item[key])].map(stringValue).join(' ').toLowerCase().includes(query.toLowerCase().trim());
+  return (!category || item.category === category) && [item.name,item.category,categoryLabel(item.category),item.color,item.season,item.style,item.notes,...Object.values(item.attributes||{}),...ITEM_DETAILS.map(({key})=>item[key])].map(stringValue).join(' ').toLowerCase().includes(query.toLowerCase().trim());
 }
 function makeContext(items) {
   return JSON.stringify({schema: 'wearmuse/v1', instruction: 'Recommend outfits using only listed items; image paths are vault-relative references, not image bytes. To record wears, append YYYY-MM-DD to wearDates and update wearCount in the item Markdown note.', items: items.map(item => {
@@ -171,6 +215,7 @@ function makeContext(items) {
     const wear = readWear(item);
     const cpw = costPerWear(item);
     const extra = cpw === undefined ? wear : {...wear, costPerWear: cpw};
+    if (Object.keys(item.attributes || {}).length) extra.attributes = item.attributes;
     return {path,name,category,color,season,style,image,notes,...readDetails(item),...extra};
   })}, null, 2);
 }

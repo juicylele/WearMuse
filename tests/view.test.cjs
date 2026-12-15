@@ -324,3 +324,30 @@ test('detail modal renders wear frequency calendar and toggles wear dates', asyn
   assert.equal(fm.wearCount,undefined);
   assert.equal(fm.wearDates,undefined);
 });
+
+test('edit modal changes name, category, attributes and notes while keeping the calendar',async()=>{
+  const {view,plugin,modals,items}=setup();
+  const fm={type:'clothing',category:'Top',name:'毛衣',wearCount:2,wearDates:['2026-01-08'],品牌:'原品牌'};
+  plugin.settings={fields:['品牌','尺码'],categories:['首饰']};
+  items[0].attributes={品牌:'原品牌'};
+  plugin.app.fileManager={processFrontMatter:async(file,cb)=>cb(fm)};
+  await view.onOpen();
+  view.grid.children[0].onclick();
+  const detail=modals[0].contentEl;
+  detail.find('wm-edit-details').onclick();
+  const form=modals[1].contentEl.find('wm-edit-form');
+  const cat=form.find('wm-field-category');
+  const select=cat.children.find(c=>c.tag==='select');
+  assert.ok(select.children.find(el=>el.text==='首饰'));
+  select.value=''; select.onchange();
+  cat.children.find(c=>c.tag==='input').value='毛织';
+  form.find('wm-field-name').children[0].value='蓝色开衫';
+  form.find('wm-field-notes').children[0].value='轻薄';
+  const fields=form.find('wm-attributes').find('wm-detail-fields');
+  assert.equal(fields.children[0].children[0].value,'原品牌');
+  fields.children[1].children[0].value='M';
+  await form.onsubmit({preventDefault(){}});
+  assert.deepEqual(fm,{type:'clothing',name:'蓝色开衫',category:'毛织',wearCount:2,wearDates:['2026-01-08'],品牌:'原品牌',尺码:'M',notes:'轻薄'});
+  assert.equal(modals[0].titleEl.text,'蓝色开衫');
+  assert.equal(detail.find('wm-cal-months').children.length,12);
+});
