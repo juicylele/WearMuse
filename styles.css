@@ -57,6 +57,14 @@
   padding:0 18px;
   font-weight:600;
 }
+.wearmuse-modal button.wm-open-note {
+  background:#781728;
+  color:#fff;
+}
+.theme-dark .wearmuse-modal button.wm-open-note {
+  background:#962b3d;
+  color:#fff;
+}
 :is(.wearmuse-root,.wearmuse-modal) :is(button,select):focus-visible, .wm-upload:has(input:focus-visible) {
   outline:2px solid var(--wm-ink);
   outline-offset:-2px;
@@ -522,16 +530,35 @@
   background: var(--wm-panel);
   color: var(--wm-muted);
 }
-.wearmuse-modal .wm-cal-l0 {background: var(--wm-panel); color: var(--wm-muted);}
-.wearmuse-modal .wm-cal-l1 {background: #d8c3c6; color: #30302f;}
-.wearmuse-modal .wm-cal-l2 {background: #a96973; color: #fff;}
-.wearmuse-modal .wm-cal-l3 {background: #781728; color: #fff;}
-.theme-dark .wearmuse-modal .wm-cal-l1 {background: #5c3a40; color: #f3f3f1;}
-.theme-dark .wearmuse-modal .wm-cal-l2 {background: #8c4853; color: #fff;}
-.theme-dark .wearmuse-modal .wm-cal-l3 {background: #c25b6c; color: #fff;}
+.wearmuse-modal .wm-cal-l0,
+.wearmuse-modal button.wm-cal-l0 {background: var(--wm-panel); color: var(--wm-muted);}
+.wearmuse-modal .wm-cal-l1,
+.wearmuse-modal button.wm-cal-l1,
+.wearmuse-modal button.wm-cal-day[aria-pressed=true] {
+  background: #f0dce0;
+  border-color: rgba(120, 23, 40, .35);
+  color: #781728;
+  font-weight: 600;
+}
+.wearmuse-modal .wm-cal-l2,
+.wearmuse-modal button.wm-cal-l2 {background: #c77481; border-color: #b55d6b; color: #fff;}
+.wearmuse-modal .wm-cal-l3,
+.wearmuse-modal button.wm-cal-l3 {background: #781728; border-color: #781728; color: #fff;}
+.theme-dark .wearmuse-modal .wm-cal-l1,
+.theme-dark .wearmuse-modal button.wm-cal-l1,
+.theme-dark .wearmuse-modal button.wm-cal-day[aria-pressed=true] {
+  background: rgba(196, 69, 90, .24);
+  border-color: rgba(196, 69, 90, .5);
+  color: #f4bcc5;
+  font-weight: 600;
+}
+.theme-dark .wearmuse-modal .wm-cal-l2,
+.theme-dark .wearmuse-modal button.wm-cal-l2 {background: #9e3b4b; border-color: #b84b5d; color: #fff;}
+.theme-dark .wearmuse-modal .wm-cal-l3,
+.theme-dark .wearmuse-modal button.wm-cal-l3 {background: #c4455a; border-color: #d95b70; color: #fff;}
 .wearmuse-modal .wm-cal-l1 .wm-cal-m-label,
 .wearmuse-modal .wm-cal-l2 .wm-cal-m-label,
-.wearmuse-modal .wm-cal-l3 .wm-cal-m-label {color: inherit; opacity: .85;}
+.wearmuse-modal .wm-cal-l3 .wm-cal-m-label {color: inherit; opacity: .88;}
 .wearmuse-modal button.wm-cal-month.wm-cal-active {
   border-color: var(--wm-ink);
   box-shadow: inset 0 0 0 1px var(--wm-ink);

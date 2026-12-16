@@ -420,7 +420,7 @@ class DetailModal extends Modal {
         await this.app.workspace.getLeaf('tab').openFile(i.file);
         this.close();
       } catch (e) { new Notice(String(e)); }
-    }, 'wm-primary wm-full', '打开笔记编辑');
+    }, 'wm-primary wm-full wm-open-note', '打开笔记编辑');
   }
   onClose() { this.contentEl.empty(); }
 }
