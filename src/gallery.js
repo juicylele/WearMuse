@@ -44,9 +44,9 @@ async function paintCell(vault, doc, ctx, item, index) {
   const name = Array.from(item.name || '');
   ctx.fillText(name.length>13 ? name.slice(0,12).join('')+'…' : name.join(''),x+106,y+445,300);
 }
-async function exportGallery(plugin, doc, progress) {
+async function exportGallery(plugin, doc, progress, selection) {
   const {vault} = plugin.app;
-  const data = galleryPlan(plugin.items());
+  const data = galleryPlan(selection ?? plugin.items());
   if (!data.items.length) throw new Error('衣柜里还没有单品。');
   const folder = plugin.settings.folder;
   await ensureFolder(vault,folder);
@@ -77,32 +77,97 @@ async function exportGallery(plugin, doc, progress) {
   finally {canvas.width = canvas.height = 0;}
   return {dir,missing:data.items.filter(item=>!item.photoAvailable).length,pages:Math.ceil(data.items.length/PER_PAGE)};
 }
+
 class ExportModal extends Modal {
-  constructor(plugin) { super(plugin.app); this.plugin = plugin; }
+  constructor(plugin, selection) {
+    super(plugin.app);
+    this.plugin=plugin;
+    this.selection=selection ?? plugin.items();
+  }
   onOpen() {
     this.modalEl.addClass('wearmuse-modal');
-    this.titleEl.setText('导出衣柜');
-    const root = this.contentEl;
-    const info = root.createEl('p',{cls:'wm-help',text:'导出全部单品，包含备注、价格和穿着记录。文件只保存在当前库中。'});
-    const run = async gallery => {
+    this.titleEl.setText('给 AI 读取');
+    const root=this.contentEl;
+    if (!this.selection.length) {
+      root.createEl('p',{cls:'wm-help',text:'没有符合条件的单品，请先调整筛选。'});
+      return;
+    }
+    const groups=groupItems(this.selection);
+    const title=root.createDiv({cls:'wm-ai-title'});
+    const count=title.createSpan();
+    const options=root.createDiv({cls:'wm-ai-options',attr:{role:'group','aria-label':'选择分类'}});
+    const selected=new Set(groups.keys());
+    const buttons=new Map();
+    const all=action(title,'全选或取消全选','',()=>{
+      const clear=selected.size===groups.size;
+      for(const key of groups.keys()) clear ? selected.delete(key) : selected.add(key);
+      update();
+    },'wm-ai-all','全选');
+    for (const [key,items] of groups) {
+      const button=action(options,key,'',()=>{
+        if (selected.has(key)) selected.delete(key);
+        else selected.add(key);
+        update();
+      },'wm-ai-tag',key+' '+items.length);
+      buttons.set(key,button);
+    }
+    const chosen=()=>this.selection.filter(i=>selected.has(categoryLabel(i.category)||'未分类'));
+    const tip='复制文字即可粘贴到聊天中。只含选中单品的穿搭信息、穿着次数和单次成本，不含照片、备注或详细日期。';
+    const info=root.createEl('p',{cls:'wm-help',text:tip,attr:{'aria-live':'polite'}});
+    const fallback=root.createEl('textarea',{cls:'wm-ai-text',attr:{'aria-label':'精简清单',readonly:''}});
+    fallback.hidden=true;
+    const copy=action(root,'复制精简清单','copy',async()=>{
+      const items=chosen();
+      if (!items.length) return;
+      const text=compactClipboard(items);
+      try {
+        await root.ownerDocument.defaultView.navigator.clipboard.writeText(text);
+        info.setText('已复制 '+items.length+' 件，可直接粘贴给 AI。');
+      } catch {
+        info.setText('自动复制不可用，请复制下方已选中的文字。');
+        fallback.hidden=false;
+        fallback.value=text;
+        fallback.focus();
+        fallback.select();
+      }
+    },'wm-full wm-primary wm-ai-copy','复制精简清单');
+    root.createEl('p',{cls:'wm-help wm-ai-note',text:'需要图片或详细属性时，可将选中的单品导出到本地，包含价格、备注、穿着记录和已配置的属性。'});
+    const run=async gallery=>{
       if (this.plugin.exporting) return new Notice('正在导出衣柜。');
-      this.plugin.exporting = true;
-      plain.disabled = photos.disabled = true;
+      const items=chosen();
+      if (!items.length) return;
+      this.plugin.exporting=true;
+      for(const el of controls) el.disabled=true;
       try {
         if (!gallery) {
-          await this.plugin.exportContext();
+          await this.plugin.exportContext(false,items);
           this.close();
           return;
         }
-        const {dir,missing,pages} = await exportGallery(this.plugin,root.ownerDocument,(i,n)=>info.setText('正在处理照片 '+i+' / '+n));
-        const summary = '已导出至 '+dir+'。'+(missing ? missing+' 件没有可用照片。' : '');
-        info.setText(summary+' 请把 wearmuse.json 和 '+pages+' 张 JPG 图册一起发给 AI。');
+        const result=await exportGallery(this.plugin,root.ownerDocument,(i,n)=>info.setText('正在处理照片 '+i+' / '+n),items);
+        const summary='已导出至 '+result.dir+'。'+(result.missing ? result.missing+' 件没有可用照片。' : '');
+        info.setText(summary+' 请把 wearmuse.json 和 '+result.pages+' 张 JPG 图册一起发给 AI。');
         new Notice(summary);
-      } catch(e) { info.setText(e.message); }
-      finally { this.plugin.exporting = false; plain.disabled = photos.disabled = false; }
+      } catch(e) {info.setText(e.message);}
+      finally {
+        this.plugin.exporting=false;
+        for(const el of controls) el.disabled=false;
+      }
     };
-    const photos = action(root,'导出清单和图册','images',()=>run(true),'wm-full wm-primary wm-gallery','导出清单和图册');
-    const plain = action(root,'仅导出 JSON 清单','file-text',()=>run(false),'wm-full wm-json','仅导出 JSON 清单');
+    const photos=action(root,'导出清单和图册','images',()=>run(true),'wm-full wm-gallery','导出清单和图册');
+    const plain=action(root,'仅导出 JSON 清单','file-text',()=>run(false),'wm-full wm-json','仅导出 JSON 清单');
+    const controls=[...buttons.values(),all,copy,photos,plain];
+    const update=()=>{
+      const n=chosen().length;
+      count.setText('当前结果 '+this.selection.length+' 件，已选 '+n+' 件');
+      all.setText(selected.size===groups.size?'取消全选':'全选');
+      for(const [key,el] of buttons) el.setAttribute('aria-pressed',String(selected.has(key)));
+      copy.disabled=photos.disabled=plain.disabled=!n;
+      info.setText(tip);
+      fallback.hidden=true;
+      fallback.value='';
+    };
+    update();
   }
   onClose() {this.contentEl.empty();}
 }

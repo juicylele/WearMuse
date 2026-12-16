@@ -7,8 +7,8 @@ function setup() {
   class TFile {constructor(path) {this.path=path; this.basename=path.split('/').pop().split('.')[0];this.stat={mtime:1,ctime:1,size:1};}}
   class TFolder {}
   const obsidian={TFile,TFolder,normalizePath:s=>s,Modal:class{},ItemView:class{},Plugin:class{},PluginSettingTab:class{},Notice:class{}};
-  const source=['model','ui','import','gallery','main'].map(n=>fs.readFileSync('src/'+n+'.js','utf8')).join('\n');
-  const api=vm.runInNewContext(source+'\n({Plugin:module.exports,importRecord,replaceCover,previewImport,importRows,readAttributes,patchDetails,toNote,makeContext,matches,galleryPlan,exportGallery,storePhoto})',
+  const source=['model','insights','ui','import','gallery','main'].map(n=>fs.readFileSync('src/'+n+'.js','utf8')).join('\n');
+  const api=vm.runInNewContext(source+'\n({Plugin:module.exports,compactClipboard,wardrobeStats,categoryIndex,importRecord,replaceCover,previewImport,importRows,readAttributes,patchDetails,toNote,makeContext,matches,galleryPlan,exportGallery,storePhoto})',
     {require:()=>obsidian,module:{},Blob,URL});
   const files=new Map([['Closet',new TFolder()]]);
   function insert(path,content,fm){
@@ -22,7 +22,7 @@ function setup() {
     vault:{getMarkdownFiles:()=>[...files.values()].filter(f=>f?.path?.endsWith('.md')),
       getAbstractFileByPath:p=>files.get(p),cachedRead:async f=>f.content,create:async(p,s)=>insert(p,s),
       readBinary:async f=>f.content,createBinary:async(p,b)=>insert(p,b),createFolder:async p=>files.set(p,new TFolder()),
-      modify:async(f,s)=>{f.content=s;}},
+      trash:async f=>files.delete(f.path),modify:async(f,s)=>{f.content=s;}},
     metadataCache:{getFileCache:f=>({frontmatter:f.fm}),getFirstLinkpathDest:name=>files.get(name)}
   };
   return {...api,plugin,files,insert};
@@ -143,4 +143,114 @@ test('replace only a generated cover and leave the rest of Markdown intact',()=>
   assert.doesNotMatch(cleared,/!\[\[img\/new.jpg/);
   assert.ok(cleared.endsWith('## 搭配\n![[img/old.jpg]]\n正文'));
   assert.equal(replaceCover('## 图片\n![[img/old.jpg]]','img/old.jpg','img/new.jpg'),'## 图片\n![[img/old.jpg]]');
+});
+
+test('weighted cost uses known prices and their matching wears; zero and missing are distinct',()=>{
+  const {wardrobeStats}=setup();
+  const items=[
+    {name:'外套',price:'199.99',wearCount:2,wearDates:['2026-01-01']},
+    {name:'背心',price:40,wearCount:3},
+    {name:'无价',wearCount:10},
+    {name:'未知',price:'无'},
+    {name:'新衣',price:12.01},
+    {name:'赠品',price:0,wearDates:['2026-03-31']}
+  ];
+  const s=wardrobeStats(items,90,'2026-04-01');
+  assert.equal(s.count,6);
+  assert.equal(s.total,252);
+  assert.equal(s.priced,4);
+  assert.equal(s.pricedWears,6);
+  assert.equal(s.average,40);
+  assert.equal(s.worn[0].item.name,'无价');
+  assert.equal(s.unworn.length,2);
+  assert.equal(s.undated,2);
+  assert.equal(s.idle.length,1);
+  assert.equal(s.idle[0].days,90);
+  assert.equal(wardrobeStats(items,91,'2026-04-01').idle.length,0);
+  assert.equal(wardrobeStats([]).total,null);
+  assert.equal(wardrobeStats([{price:0}]).total,0);
+  assert.equal(wardrobeStats([{price:0}]).average,null);
+});
+
+test('thin catalog consolidates English and Chinese aliases; brief rows omit image and personal fields',()=>{
+  const {categoryIndex,compactClipboard}=setup();
+  const items=[
+    {category:'上装',name:'毛衣',path:'Closet/秋/毛衣.md',notes:'私密备注',image:'私人.jpg',
+      attributes:{品牌:'未公开'},wearDates:['2025-01-02'],price:52.9},
+    {category:'Top',name:'衬衫',path:'Closet/衬衫.md',color:'白'},
+    {category:'../配件?*',name:'配件',path:'Closet/配件.md'},
+    {name:'其他',path:'Closet/其他.md'}
+  ];
+  const {catalog,parts}=categoryIndex(items,'Closet');
+  assert.equal(catalog.categories.length,3);
+  assert.equal(catalog.total,4);
+  assert.equal(catalog.items,undefined);
+  for(const c of catalog.categories) assert.match(c.file,/^WearMuse-Index\/[a-z0-9-]+\.json$/);
+  assert.equal(parts.get('WearMuse-Index/top.json').rows.length,2);
+  assert.match(JSON.stringify([...parts]),/秋\/毛衣.md/);
+  const clean=compactClipboard(items);
+  assert.doesNotMatch(clean,/\.md|私密备注|未公开|私人\.jpg|2025-01-02/);
+  assert.doesNotMatch(JSON.stringify([...parts]),/私密备注|未公开|私人\.jpg|2025-01-02/);
+  assert.equal(JSON.stringify([...categoryIndex([...items].reverse(),'Closet').parts]),JSON.stringify([...parts]));
+});
+
+test('migrate v1, skip unchanged category writes, handle recategorization, keep snapshots',async()=>{
+  const {plugin,files,insert}=setup();
+  const root=insert('Closet/wearmuse-index.json','{"schema":"wearmuse/v1","items":[]}');
+  const saved=insert('Closet/wearmuse-export.json','once');
+  const first=insert('Closet/1.md','',{type:'clothing',name:'上装',category:'Top'});
+  const second=insert('Closet/2.md','',{type:'clothing',name:'短裙',category:'Bottom'});
+  const log=[];
+  plugin.app.vault.modify=async(f,s)=>{log.push(f.path);f.content=s;f.stat.mtime++;};
+  await plugin.syncIndex();
+  const cat=()=>JSON.parse(root.content);
+  assert.equal(cat().schema,'wearmuse/catalog-v2');
+  assert.equal(cat().total,2);
+  log.length=0;
+  await plugin.syncIndex();
+  assert.deepEqual(log,[]);
+  first.fm.wearCount=2;
+  await plugin.syncIndex();
+  assert.deepEqual(log,['Closet/WearMuse-Index/top.json']);
+  first.fm.category='Bottom';
+  await plugin.syncIndex();
+  assert.equal(files.has('Closet/WearMuse-Index/top.json'),false);
+  assert.equal(cat().categories[0].count,2);
+  files.delete(first.path);
+  files.delete(second.path);
+  await plugin.syncIndex();
+  assert.equal(cat().total,0);
+  assert.equal(files.has('Closet/WearMuse-Index/bottom.json'),false);
+  assert.equal(saved.content,'once');
+});
+
+test('unrelated colliding files are protected; a failed refresh can be retried',async()=>{
+  const {plugin,files,insert}=setup();
+  const note=insert('Closet/1.md','',{type:'clothing',name:'衬衫',category:'Top'});
+  const occupied=insert('Closet/WearMuse-Index/top.json','{"manual":true}');
+  await assert.rejects(plugin.syncIndex(),/同名/);
+  assert.equal(occupied.content,'{"manual":true}');
+  assert.equal(files.has('Closet/wearmuse-index.json'),false);
+  files.delete(occupied.path);
+  await Promise.all([plugin.syncIndex(),plugin.syncIndex()]);
+  assert.ok(files.has('Closet/wearmuse-index.json'));
+  note.fm.category='外套';
+  plugin.settings.autoIndex=false;
+  await plugin.syncIndex();
+  assert.ok(files.has('Closet/WearMuse-Index/top.json'));
+  await plugin.syncIndex(true);
+  assert.ok(files.has('Closet/WearMuse-Index/outerwear.json'));
+});
+
+test('gallery and plain export only include a selected subset',async()=>{
+  const {plugin,insert,exportGallery,files}=setup();
+  insert('Closet/a.md','',{type:'clothing',name:'A',category:'Top'});
+  insert('Closet/b.md','',{type:'clothing',name:'B',category:'Dress',notes:'secret'});
+  const chosen=plugin.items().slice(0,1);
+  await plugin.exportContext(false,chosen);
+  assert.doesNotMatch(files.get('Closet/wearmuse-export.json').content,/secret/);
+  const doc={createElement(){return {getContext:()=>({fillRect(){},fillText(){}}),toBlob:cb=>cb(new Blob(['jpeg']))};}};
+  const result=await exportGallery(plugin,doc,()=>{},chosen);
+  const output=JSON.parse(files.get(result.dir+'/wearmuse.json').content);
+  assert.deepEqual(output.items.map(i=>i.name),['A']);
 });

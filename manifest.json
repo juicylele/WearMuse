@@ -1,9 +1,9 @@
 {
   "id": "wearmuse",
   "name": "WearMuse",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "minAppVersion": "1.5.0",
-  "description": "用 Markdown 管理衣物、照片与穿着频率日历，自动同步 AI 索引清单，支持批量导入、自定义属性与图册导出。",
+  "description": "用 Markdown 管理衣物、照片与穿着频率日历，查看衣柜统计，按分类为 AI 提供精简索引，支持批量导入和图册导出。",
   "author": "Yue",
   "isDesktopOnly": false
 }

@@ -49,18 +49,19 @@ class ClosetSettings extends PluginSettingTab {
     }
     new Setting(this.containerEl)
       .setName('自动更新 AI 索引')
-      .setDesc('衣柜笔记变化时，自动覆盖更新衣柜目录下的 wearmuse-index.json，方便 AI 随时读取最新状态。')
+      .setDesc('在衣柜目录维护 wearmuse-index.json 分类目录和 WearMuse-Index 下的分类清单，仅更新有变化的文件。')
       .addToggle(t => t.setValue(this.plugin.settings.autoIndex !== false).onChange(async value => {
         this.plugin.settings.autoIndex = value;
         await this.plugin.saveData(this.plugin.settings);
-        if (value) this.plugin.syncIndex().catch(() => {});
+        if (value) this.plugin.scheduleIndex();
+        else clearTimeout(this.plugin.indexTimer);
       }));
   }
 }
 module.exports = class WearMuse extends Plugin {
   async onload() {
     this.settings = Object.assign({},DEFAULTS,await this.loadData());
-    this.lastIndex = null;
+    this.indexQueue = Promise.resolve();
     this.registerView(VIEW,leaf => new ClosetView(leaf,this));
     this.addRibbonIcon('shirt','打开衣柜',() => this.openView());
     this.addCommand({id:'open-closet',name:'打开衣柜',callback:()=>this.openView()});
@@ -68,6 +69,7 @@ module.exports = class WearMuse extends Plugin {
     this.addCommand({id:'export-context',name:'导出 AI 清单',callback:()=>this.exportContext().catch(e=>new Notice(String(e)))});
     this.addCommand({id:'import-closet',name:'批量导入衣柜',callback:()=>new ImportModal(this).open()});
     this.addCommand({id:'export-gallery',name:'导出清单和图册',callback:()=>new ExportModal(this).open()});
+    this.addCommand({id:'stats',name:'查看衣柜统计',callback:()=>new StatsModal(this).open()});
     this.addCommand({id:'sync-index',name:'更新 AI 索引',callback:()=>this.syncIndex(true).catch(e=>new Notice(String(e)))});
     this.addSettingTab(new ClosetSettings(this));
     let timer;
@@ -88,7 +90,10 @@ module.exports = class WearMuse extends Plugin {
     if (this.settings.autoIndex === false) return;
     clearTimeout(this.indexTimer);
     this.indexTimer = setTimeout(() => {
-      this.syncIndex().catch(() => {});
+      if (this.settings.autoIndex !== false) this.syncIndex().catch(error=>{
+        if (this.indexError !== error.message) new Notice('无法更新 AI 索引。'+error.message);
+        this.indexError = error.message;
+      });
     }, 400);
   }
   async openView() {
@@ -96,7 +101,10 @@ module.exports = class WearMuse extends Plugin {
     if (!leaf) {leaf=this.app.workspace.getLeaf('tab'); await leaf.setViewState({type:VIEW,active:true});}
     await this.app.workspace.revealLeaf(leaf);
   }
-  refresh() {for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) if (leaf.view instanceof ClosetView) leaf.view.refresh();}
+  refresh() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) if (leaf.view instanceof ClosetView) leaf.view.refresh();
+    for (const view of this.statsViews || []) view.render();
+  }
   items() {
     return this.app.vault.getMarkdownFiles().filter(f => isWithin(f.path,this.settings.folder)).flatMap(file => {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
@@ -116,39 +124,76 @@ module.exports = class WearMuse extends Plugin {
       await vault.create(freePath(vault,this.settings.folder,safeName(data.name),'md'),toNote(data));
     } catch(e) {if(createdPhoto) {try {await vault.trash(createdPhoto,false);} catch {new Notice('图片目录中有一张未关联的图片。');}} throw e;}
   }
-  async syncIndex(notify = false) {
-    const vault = this.app.vault;
-    const folder = vault.getAbstractFileByPath(this.settings.folder);
-    if (!folder && !notify) return;
-    await ensureFolder(vault, this.settings.folder);
-    const data = makeContext(this.items());
-    const path = normalizePath(`${this.settings.folder}/wearmuse-index.json`);
-    const existing = vault.getAbstractFileByPath(path);
-    if (existing instanceof TFile) {
-      if (this.lastIndex === data) {
-        if (notify) new Notice('AI 索引已是最新：' + path);
-        return path;
-      }
-      const current = await vault.cachedRead(existing);
-      if (current === data) {
-        this.lastIndex = data;
-        if (notify) new Notice('AI 索引已是最新：' + path);
-        return path;
-      }
-      await vault.modify(existing, data);
-    } else if (!existing) {
-      await vault.create(path, data);
-    } else {
-      throw new Error('索引路径被文件夹占用：' + path);
-    }
-    this.lastIndex = data;
-    if (notify) new Notice('AI 索引已更新至 ' + path);
-    return path;
+  syncIndex(notify = false) {
+    // Queue requests so a slow write cannot overwrite a later edit.
+    const run = () => this.writeIndex(notify);
+    this.indexQueue = (this.indexQueue || Promise.resolve()).then(run,run);
+    return this.indexQueue;
   }
-  async exportContext(choose = false) {
-    if (choose) return new ExportModal(this).open();
+  async writeIndex(notify) {
+    const {vault} = this.app;
+    const folder = this.settings.folder;
+    if (!notify && (this.settings.autoIndex === false || !vault.getAbstractFileByPath(folder))) return;
+    const {catalog,parts} = categoryIndex(this.items(),folder);
+    const root = normalizePath(folder+'/wearmuse-index.json');
+    const dir = normalizePath(folder+'/WearMuse-Index');
+    await ensureFolder(vault,parts.size ? dir : folder);
+    const read = async path => {
+      const file = vault.getAbstractFileByPath(path);
+      if (!file) return {};
+      if (!(file instanceof TFile)) throw new Error('文件夹占用了索引路径 '+path);
+      const text = await vault.cachedRead(file);
+      try { return {file,text,data:JSON.parse(text)}; }
+      catch { throw new Error('保留无法识别的文件 '+path); }
+    };
+    const old = await read(root);
+    if (old.file && !(old.data?.schema==='wearmuse/v1' && Array.isArray(old.data.items)) &&
+        !(old.data?.schema===catalog.schema && Array.isArray(old.data.categories))) {
+      throw new Error('保留同名文件 '+root);
+    }
+    const write = async (path,prev,data) => {
+      const text = JSON.stringify(data);
+      if (!prev.file) await vault.create(path,text);
+      else if (text !== prev.text) await vault.modify(prev.file,text);
+    };
+    const cache = this.categoryCache ||= new Map();
+    for (const [relative,part] of parts) {
+      const path = normalizePath(folder+'/'+relative);
+      const file = vault.getAbstractFileByPath(path);
+      const cached = cache.get(path);
+      const content = JSON.stringify(part);
+      if (!notify && file && cached?.file===file && cached.mtime===file.stat.mtime &&
+          cached.size===file.stat.size && cached.content===content) continue;
+      const prev = await read(path);
+      if (prev.file && (prev.data?.schema!==part.schema || prev.data.category!==part.category)) {
+        throw new Error('保留同名文件 '+path);
+      }
+      await write(path,prev,part);
+      const saved = vault.getAbstractFileByPath(path);
+      if (saved) cache.set(path,{file:saved,mtime:saved.stat.mtime,size:saved.stat.size,content});
+    }
+    // Publish the directory only after all referenced files exist.
+    await write(root,old,catalog);
+    if (old.data?.schema===catalog.schema) {
+      for (const entry of old.data.categories) {
+        if (typeof entry?.category!=='string' || parts.has(entry.file) ||
+            entry.file!=='WearMuse-Index/'+indexFileName(entry.category)) continue;
+        const path=normalizePath(folder+'/'+entry.file);
+        cache.delete(path);
+        const prev=await read(path);
+        if (prev.data?.schema==='wearmuse/category-v2' && prev.data.category===entry.category) {
+          await vault.trash(prev.file,false);
+        }
+      }
+    }
+    this.indexError = null;
+    if (notify) new Notice('AI 索引已更新，'+parts.size+' 个分类，共 '+catalog.total+' 件。');
+    return root;
+  }
+  async exportContext(choose = false, selection) {
+    if (choose) return new ExportModal(this,selection).open();
     const vault=this.app.vault; await ensureFolder(vault,this.settings.folder);
-    const data = makeContext(this.items());
+    const data = makeContext(selection ?? this.items());
     const path = freePath(vault,this.settings.folder,'wearmuse-export','json');
     await vault.create(path,data); new Notice('已导出至 '+path);
   }

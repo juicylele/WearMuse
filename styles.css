@@ -594,3 +594,62 @@
   .wm-detail-row,.wm-detail-row span,.wm-wear-stats {min-width:0;}
   .wm-cal-sub {flex-wrap:wrap;gap:4px;}
 }
+
+/* Wardrobe summary and filtered AI handoff */
+.modal.wearmuse-modal.wm-stats-modal {width:min(660px,95vw);max-width:95vw;}
+.wm-stat-controls,.wm-stat-period,.wm-ai-title {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;}
+.wm-stat-period {margin:12px 0;flex-wrap:wrap;color:var(--wm-muted);}
+.wm-stat-period span {flex:1 1 180px;font-size:12px;}
+.wearmuse-modal :is(.wm-stat-controls,.wm-stat-period) select {
+  min-height:36px;max-width:100%;color:var(--wm-ink);font:inherit;appearance:auto;
+  border:0;border-radius:0;box-shadow:none;background:var(--wm-paper);padding:0;cursor:pointer;
+}
+.wm-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--wm-rule);margin:8px 0;}
+.wm-metrics>div {display:flex;flex-direction:column;min-width:0;gap:6px;padding:20px 6px 19px 0;}
+.wm-metrics :is(span,small),.wm-stat-item small,.wm-stat-formula {font-size:12px;color:var(--wm-muted);}
+.wm-metrics strong {font-size:clamp(18px,3vw,26px);font-weight:500;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.wm-metrics small {overflow-wrap:anywhere;}
+.wm-stat-formula summary {cursor:pointer;padding:5px 0;}
+.wm-stat-formula p {margin:6px 0;line-height:1.75;}
+.wm-stat-tabs {display:flex;align-items:stretch;gap:clamp(12px,4vw,28px);margin-top:12px;border-bottom:1px solid var(--wm-rule);}
+.wearmuse-modal .wm-stat-tabs button.wm-stat-tab {font-size:14px;color:var(--wm-muted);white-space:normal;border-bottom:2px solid transparent;}
+.wearmuse-modal .wm-stat-tabs button.wm-stat-tab[aria-pressed=true] {font-weight:600;color:var(--wm-ink);border-color:currentColor;}
+.wearmuse-modal button.wm-stat-item {display:grid;grid-template-columns:24px 56px minmax(0,1fr) auto;gap:14px;padding:12px 0;align-items:center;text-align:left;border-bottom:1px solid var(--wm-rule);width:100%;}
+.wearmuse-modal .wm-stat-item .wm-photo {height:56px;width:56px;margin:0;}
+.wm-stat-item .wm-placeholder span:last-child {display:none;}
+.wm-stat-item .wm-rank {font-size:12px;color:var(--wm-muted);font-variant-numeric:tabular-nums;}
+.wm-stat-label,.wm-stat-value {display:grid;gap:3px;min-width:0;}
+.wm-stat-label>* {text-overflow:ellipsis;white-space:nowrap;overflow:hidden;}
+.wm-stat-value {text-align:right;font-variant-numeric:tabular-nums;max-width:135px;overflow-wrap:anywhere;white-space:normal;}
+.wm-stat-empty {padding:30px 0;text-align:center;font-size:14px;color:var(--wm-muted);}
+.wearmuse-modal .wm-ai-all {color:var(--wm-muted);font-size:12px;}
+.wm-ai-options {display:flex;gap:7px;flex-wrap:wrap;padding:4px 0;}
+.wearmuse-modal .wm-ai-options button.wm-ai-tag {padding:4px 12px;min-height:36px;max-width:100%;border:1px solid var(--wm-rule);font-size:13px;white-space:normal;overflow-wrap:anywhere;}
+.wearmuse-modal button.wm-ai-tag[aria-pressed=true] {color:var(--wm-paper);background:var(--wm-ink);border-color:var(--wm-ink);}
+.wearmuse-modal :is(button.wm-gallery,button.wm-ai-copy) {margin-top:0;}
+.wearmuse-modal button.wm-gallery {border:1px solid var(--wm-rule);}
+.wm-ai-note {border-top:1px solid var(--wm-rule);padding-top:16px;margin-top:22px;}
+.wearmuse-modal textarea.wm-ai-text {width:100%;height:120px;margin:0 0 12px;}
+@media (hover:hover) {
+  .wearmuse-modal button.wm-stat-item:hover {background:var(--wm-panel);}
+  .wearmuse-modal button.wm-ai-tag:hover {border-color:var(--wm-ink);}
+}
+@container (max-width: 360px) {
+  .wearmuse-root .wm-head button.wm-action {width:35px;min-width:35px;}
+  .wearmuse-root .wm-title {font-size:16px;}
+}
+@container (max-width: 301px) {
+  .wm-head {flex-wrap:wrap;height:auto;min-height:60px;}
+  .wearmuse-root .wm-head button.wm-action {width:32px;min-width:32px;}
+}
+@media(max-width:540px) {
+  .wm-metrics>div {padding:14px 5px 14px 0;gap:4px;}
+  .wm-metrics strong {font-size:clamp(15px,4.3vw,20px);}
+  .wm-metrics small {font-size:11px;}
+  .wm-stat-tabs {gap:8px;justify-content:space-between;}
+  .wearmuse-modal .wm-stat-tabs button.wm-stat-tab {font-size:13px;}
+  .wearmuse-modal button.wm-stat-item {grid-template-columns:16px 42px minmax(0,1fr) auto;gap:8px;font-size:13px;}
+  .wearmuse-modal .wm-stat-item .wm-photo {height:42px;width:42px;}
+  .wm-stat-value {max-width:92px;}
+  .wm-stat-value small {font-size:11px;}
+}

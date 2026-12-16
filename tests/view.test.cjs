@@ -24,6 +24,7 @@ class Element {
   addClass() {}
   scrollIntoView() {}
   focus() {}
+  select() {this.selected=true;}
   find(cls) {
     if (this.cls?.split(' ').includes(cls)) return this;
     for (const c of this.children) {
@@ -46,15 +47,42 @@ function setup() {
     },
     TFile:class {}, Notice:class {}, setIcon:()=>{}
   };
-  const src = ['model','ui'].map(file=>fs.readFileSync('src/'+file+'.js','utf8')).join('\n');
-  const View = vm.runInNewContext(src+'\nClosetView', {require:()=>obsidian});
+  const src = ['model','insights','ui','gallery'].map(file=>fs.readFileSync('src/'+file+'.js','utf8')).join('\n');
+  const {ClosetView:View,ExportModal} = vm.runInNewContext(src+'\n({ClosetView,ExportModal})', {require:()=>obsidian});
   const items = [
     {file:{stat:{ctime:2}},name:'毛衣',category:'Top',color:'黑色',season:'秋季',image:'missing.png'},
     {file:{stat:{ctime:1}},name:'裙子',category:'下装',color:'米色',season:'夏季'}
   ];
   const plugin={app,items:()=>items};
-  return {view:new View({},plugin),items,plugin,modals};
+  return {view:new View({},plugin),items,plugin,modals,ExportModal};
 }
+
+test('AI copy uses selected categories only, with a manual fallback and no disk writes',async()=>{
+  const {plugin,ExportModal,items}=setup();
+  items[0].notes='不公开';
+  let copied;
+  const modal=new ExportModal(plugin);
+  const root=modal.contentEl;
+  const clipboard={writeText:async text=>{copied=text;}};
+  root.ownerDocument={defaultView:{navigator:{clipboard}}};
+  modal.open();
+  root.find('wm-ai-all').onclick();
+  const copy=root.find('wm-ai-copy');
+  assert.equal(copy.disabled,true);
+  root.find('wm-ai-options').children.find(b=>b.attrs.title==='上装').onclick();
+  assert.equal(copy.disabled,false);
+  await copy.onclick();
+  assert.equal(JSON.parse(copied)[0].category,'上装');
+  assert.match(copied,/毛衣/);
+  assert.doesNotMatch(copied,/裙子|不公开|missing.png/);
+  clipboard.writeText=async()=>{throw Error('denied');};
+  await copy.onclick();
+  const fallback=root.find('wm-ai-text');
+  assert.equal(fallback.value,copied);
+  assert.ok(fallback.selected && !fallback.hidden);
+  root.find('wm-ai-all').onclick();
+  assert.ok(fallback.hidden && !fallback.value);
+});
 
 test('view filters, clears, switches layout and handles deleted categories', async()=>{
   const {view,items}=setup();
@@ -350,4 +378,28 @@ test('edit modal changes name, category, attributes and notes while keeping the 
   assert.deepEqual(fm,{type:'clothing',name:'蓝色开衫',category:'毛织',wearCount:2,wearDates:['2026-01-08'],品牌:'原品牌',尺码:'M',notes:'轻薄'});
   assert.equal(modals[0].titleEl.text,'蓝色开衫');
   assert.equal(detail.find('wm-cal-months').children.length,12);
+});
+
+test('stats show ranked items, unrecorded clothes and category-specific totals',async()=>{
+  const {view,modals,items}=setup();
+  Object.assign(items[0],{price:120,wearCount:3,wearDates:['2020-03-01']});
+  await view.onOpen();
+  view.contentEl.find('wm-stats-open').onclick();
+  const stats=modals[0].contentEl;
+  assert.equal(stats.find('wm-metrics').children[2].children[1].text,'¥40');
+  assert.equal(stats.find('wm-stat-label').children[0].text,'毛衣');
+  stats.find('wm-stat-tabs').children[2].onclick();
+  assert.ok(stats.find('wm-stat-period'));
+  stats.find('wm-stat-tabs').children[1].onclick();
+  assert.equal(stats.find('wm-stat-label').children[0].text,'裙子');
+  const cat=stats.find('wm-stat-controls').children[0];
+  cat.value='下装';
+  cat.onchange();
+  assert.equal(stats.find('wm-metrics').children[0].children[1].text,'1');
+  assert.equal(stats.find('wm-metrics').children[1].children[1].text,'—');
+  stats.find('wm-stat-item').onclick();
+  assert.equal(modals[1].titleEl.text,'裙子');
+  modals[1].close();
+  modals[0].close();
+  assert.equal(view.plugin.statsViews.size,0);
 });

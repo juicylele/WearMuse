@@ -42,7 +42,7 @@ const $=s=>document.querySelector(s);
 const $$=s=>Array.from(document.querySelectorAll(s));
 const last=s=>$$(s).at(-1);
 function monitor(label){
- for (let x of $$('.modal-content,.wm-form,.wm-cal-days,.wm-info,.wm-choices,.wm-head,.wm-bar,.wm-wear,.wm-page,.wm-import-results')) {
+ for (let x of $$('.modal-content,.wm-form,.wm-cal-days,.wm-info,.wm-choices,.wm-head,.wm-bar,.wm-wear,.wm-page,.wm-import-results,.wm-metrics,.wm-stat-tabs,.wm-stat-item,.wm-ai-options')) {
    if (x.scrollWidth>x.clientWidth+1) qa.overflow.push([label,x.className,x.clientWidth,x.scrollWidth]);
  }
 }
@@ -83,9 +83,21 @@ function monitor(label){
  await $('.wm-import-results button.wm-primary').onclick();
  check(writes['Closet/summer.md']?.includes('wearCount: 5'),'import');
  qa.imported=true;$('.modal-header button').click();
- await plugin.syncIndex();
- check(JSON.parse(writes['Closet/wearmuse-index.json']).items[0].wearCount===4,'index');
+ await plugin.syncIndex(true);
+ const catalog=JSON.parse(writes['Closet/wearmuse-index.json']);
+ check(catalog.total===1 && !catalog.items && catalog.categories[0].category==='新款分类','index');
+ const part=JSON.parse(writes['Closet/'+catalog.categories[0].file]);
+ check(part.rows[0][part.columns.indexOf('穿着次数')]===4,'category');
+ view.refresh();
+ $('.wm-stats-open').click();monitor('stats');
+ check($$('.wm-metrics strong')[2].textContent.includes('124.75'),'statistics');
+ $$('.wm-stat-tab')[2].click();monitor('idle');
+ check($('.wm-stat-item'),'idle list');
+ $('.modal-header button').click();
+ qa.stats=true;
  await $('.wm-export').onclick();monitor('export');
+ $('.wm-ai-all').click();check($('.wm-gallery').disabled,'no selection');
+ $('.wm-ai-tag').click();check(!$('.wm-gallery').disabled,'restore');
  const gallery=$('.wm-gallery');await gallery.onclick();
  const json=Object.keys(writes).find(p=>p.endsWith('/wearmuse.json'));
  check(json,'export '+$('.wm-help').textContent);

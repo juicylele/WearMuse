@@ -54,11 +54,12 @@ class ClosetView extends ItemView {
     const page = root.createDiv({cls:'wm-page'});
     const head = page.createDiv({cls:'wm-head'});
     head.createEl('h2', {cls:'wm-title',text:'WearMuse'});
+    action(head,'查看衣柜统计','chart-column',()=>new StatsModal(this.plugin).open(),'wm-stats-open','统计');
     this.searchButton = action(head, '搜索单品', 'search', () => this.toggleSearch(), 'wm-find');
     this.searchButton.setAttribute('aria-expanded', 'false');
     action(head, '批量导入衣柜','upload',()=>new ImportModal(this.plugin).open(),'wm-import');
-    action(head, '导出衣柜', 'download', () =>
-      this.plugin.exportContext(true).catch(e => new Notice(String(e))), 'wm-export', '导出衣柜');
+    action(head, '复制给 AI 或导出衣柜', 'download', () =>
+      this.plugin.exportContext(true,selectItems(this.items,this.criteria)).catch(e => new Notice(String(e))), 'wm-export', '导出衣柜');
     action(head, '添加单品', 'plus', () => new AddModal(this.plugin).open(), 'wm-add', '添加单品');
 
     this.search = page.createDiv({cls:'wm-search'});
@@ -596,4 +597,105 @@ class AddModal extends Modal {
     this.thumbnail = null;
   }
   onClose() { this.clearPreview(); this.contentEl.empty(); }
+}
+
+function money(value) {
+  return value == null ? '—' : '¥'+value.toLocaleString('zh-CN',{maximumFractionDigits:2});
+}
+
+class StatsModal extends Modal {
+  constructor(plugin) {
+    super(plugin.app);
+    this.plugin=plugin;
+    this.category='';
+    this.days=90;
+    this.order=null;
+    this.limit=30;
+  }
+  onOpen() {
+    this.modalEl.addClass('wearmuse-modal');
+    this.modalEl.addClass('wm-stats-modal');
+    this.titleEl.setText('衣柜统计');
+    (this.plugin.statsViews ||= new Set()).add(this);
+    this.render();
+  }
+  render() {
+    const body=this.contentEl;
+    const items=this.plugin.items();
+    const groups=groupItems(items);
+    if (!groups.has(this.category)) this.category='';
+    const data=wardrobeStats(groups.get(this.category) || items,this.days);
+    this.order ||= data.worn.length ? 'worn' : 'unworn';
+    body.empty();
+    const controls=body.createDiv({cls:'wm-stat-controls'});
+    dropdown(controls,'统计分类',[['','全部分类'],...[...groups.keys()].map(c=>[c,c])],this.category,value=>{
+      this.category=value;
+      this.order=null;
+      this.limit=30;
+      this.render();
+    });
+    const metrics=body.createDiv({cls:'wm-metrics'});
+    for (const [title,value,extra] of [
+      ['单品总数',String(data.count),this.category || groups.size+' 个分类'],
+      ['已知总价',money(data.total),data.priced+' 件有价格'],
+      ['平均单次成本',money(data.average),data.pricedWears+' 次有效记录']
+    ]) {
+      const cell=metrics.createDiv();
+      cell.createSpan({text:title});
+      cell.createEl('strong',{text:value});
+      cell.createEl('small',{text:extra});
+    }
+    const formula=body.createEl('details',{cls:'wm-stat-formula'});
+    formula.createEl('summary',{text:'统计说明'});
+    formula.createEl('p',{text:'总价仅合计已填价格。平均单次成本为有价格且穿过的单品总价除以它们的总穿着次数。缺少可计算的数据时显示「—」。'});
+    const tabs=body.createDiv({cls:'wm-stat-tabs',attr:{role:'group','aria-label':'穿着情况'}});
+    for (const [key,title] of [['worn','最常穿'],['unworn','未穿过'],['idle','长期闲置']]) {
+      const btn=action(tabs,title,'',()=>{
+        this.order=key;
+        this.limit=30;
+        this.render();
+      },'wm-stat-tab',title+' '+data[key].length);
+      btn.setAttribute('aria-pressed',String(key===this.order));
+    }
+    if (this.order==='idle') {
+      const period=body.createDiv({cls:'wm-stat-period'});
+      dropdown(period,'闲置天数',[30,90,180,365].map(n=>[String(n),n+' 天及以上']),String(this.days),value=>{
+        this.days=Number(value);
+        this.limit=30;
+        this.render();
+      });
+      period.createSpan({text:'按最近一次穿着日期计算。'+(data.undated ? data.undated+' 件有次数、无日期，未计入。':'')});
+    } else if (this.order==='unworn') {
+      body.createEl('p',{cls:'wm-help',text:'这里列出穿着记录为零的单品，包含尚未补录的衣物。'});
+    }
+    const entries=data[this.order];
+    if (!entries.length) {
+      body.createEl('p',{cls:'wm-stat-empty',text:data.count ? '暂无符合条件的单品' : '添加第一件衣服后即可查看统计。'});
+      return;
+    }
+    const list=body.createDiv({cls:'wm-stat-list'});
+    for (const [index,row] of entries.slice(0,this.limit).entries()) {
+      const item=row.item;
+      const button=action(list,'查看 '+item.name,'',()=>new DetailModal(this.plugin,item).open(),'wm-stat-item');
+      button.createSpan({cls:'wm-rank',text:String(index+1).padStart(2,'0')});
+      displayPhoto(button,this.app,item);
+      const label=button.createSpan({cls:'wm-stat-label'});
+      label.createEl('strong',{text:item.name});
+      label.createEl('small',{text:[item.color,categoryLabel(item.category)].filter(Boolean).join(' · ')});
+      const meta=button.createSpan({cls:'wm-stat-value'});
+      meta.createSpan({text:this.order==='idle' ? row.days+' 天' : row.count+' 次'});
+      let price;
+      try { price=parseDetail('price',item.price); } catch {}
+      const hint=this.order==='idle' ? row.last : row.cost==null ? money(price) : money(row.cost)+'/次';
+      if (hint!=='—') meta.createEl('small',{text:hint});
+    }
+    if (entries.length>this.limit) action(body,'显示更多','',()=>{
+      this.limit+=30;
+      this.render();
+    },'wm-full','显示更多');
+  }
+  onClose() {
+    this.plugin.statsViews.delete(this);
+    this.contentEl.empty();
+  }
 }
