@@ -303,6 +303,8 @@ test('Obsidian store metadata, trashFile rollback, explicit folder save and exte
   assert.match(workflow,/actions\/attest-build-provenance@v2/);
   assert.match(workflow,/attestations:\s*write/);
   assert.match(workflow,/id-token:\s*write/);
+  const css=fs.readFileSync('styles.css','utf8');
+  assert.doesNotMatch(css,/!important|:has\(|column-gap|display:\s*contents|scrollbar-width/);
 
   const m=setup();
   m.insert('PrivateDiary/secret.md','secret',{type:'clothing',name:'不应被读取'});

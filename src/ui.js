@@ -90,8 +90,7 @@ class ClosetView extends ItemView {
     };
     action(this.search, '关闭搜索', 'x', () => this.toggleSearch());
     const content = page.createDiv({cls:'wm-catalog'});
-    const sidebar = content.createDiv({cls:'wm-sidebar'});
-    const nav = sidebar.createDiv({cls:'wm-nav'});
+    const nav = content.createDiv({cls:'wm-nav'});
     nav.createEl('h3', {cls:'wm-section', text:'分类'});
     this.tabs = nav.createDiv({cls:'wm-tabs',attr:{role:'group','aria-label':'分类'}});
 
@@ -111,7 +110,7 @@ class ClosetView extends ItemView {
       this.grid.classList.toggle('wm-list', this.list);
       this.syncLayout();
     }, 'wm-layout');
-    this.filters = sidebar.createDiv({cls:'wm-filters'});
+    this.filters = content.createDiv({cls:'wm-filters'});
     this.grid = content.createDiv({cls:'wm-grid'});
     this.syncLayout();
     this.refresh();
@@ -242,7 +241,9 @@ function choiceField(parent, {key,label,values}, original) {
   const buttons = new Map();
   function update() {
     for (const [name,button] of buttons) button.setAttribute('aria-pressed',String(selected.has(name)));
-    status.setText(key === 'color' && selected.size ? [...selected].join('、') : '可多选');
+    const activeColor = Boolean(key === 'color' && selected.size);
+    status.classList.toggle('wm-selected', activeColor);
+    status.setText(activeColor ? [...selected].join('、') : '可多选');
   }
   function addOption(name, preset) {
     if (buttons.has(name)) return;

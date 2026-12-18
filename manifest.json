@@ -1,7 +1,7 @@
 {
   "id": "wearmuse",
   "name": "WearMuse",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "minAppVersion": "1.5.0",
   "description": "Manage your wardrobe as local Markdown notes with photos, wear calendars, cost-per-wear stats, legacy imports, and compact AI indexes.",
   "author": "Yue",
