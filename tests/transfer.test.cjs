@@ -4,8 +4,25 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 
 function setup() {
+  const files=new Map();
   class TFile {constructor(path) {this.path=path; this.basename=path.split('/').pop().split('.')[0];this.stat={mtime:1,ctime:1,size:1};}}
-  class TFolder {}
+  class TFolder {
+    constructor(path='') {this.path=path;}
+    get children() {
+      return [...files.values()].filter(f=>f?.path && f.path.includes('/') &&
+        f.path.slice(0,f.path.lastIndexOf('/'))===this.path);
+    }
+  }
+  function ensureParents(path) {
+    const parts=path.split('/');
+    parts.pop();
+    let cur='';
+    for (const part of parts) {
+      cur=cur ? cur+'/'+part : part;
+      if (!files.has(cur)) files.set(cur,new TFolder(cur));
+    }
+  }
+  files.set('Closet',new TFolder('Closet'));
   class Setting {
     constructor(parent) {this.parent=parent; parent?.items?.push(this);}
     setName(name) {this.name=name; return this;}
@@ -20,18 +37,20 @@ function setup() {
   const source=['model','insights','ui','import','gallery','main'].map(n=>fs.readFileSync('src/'+n+'.js','utf8')).join('\n');
   const api=vm.runInNewContext(source+'\n({Plugin:module.exports,ClosetSettings,validFolder,compactClipboard,wardrobeStats,categoryIndex,importRecord,replaceCover,previewImport,importRows,readAttributes,patchDetails,toNote,makeContext,matches,galleryPlan,exportGallery,storePhoto})',
     {require:()=>obsidian,module:{},Blob,URL,setTimeout,clearTimeout});
-  const files=new Map([['Closet',new TFolder()]]);
   function insert(path,content,fm){
     if(files.has(path)) throw new Error('would overwrite '+path);
+    ensureParents(path);
     const file=Object.assign(new TFile(path),{content,fm});
     files.set(path,file);return file;
   }
   const plugin=new api.Plugin();
   plugin.settings={folder:'Closet',imageFolder:'Closet/Images',fields:['品牌','尺码']};
+  const forbidEnum=()=>{throw new Error('full vault enumeration is forbidden');};
   plugin.app={
-    vault:{getMarkdownFiles:()=>[...files.values()].filter(f=>f?.path?.endsWith('.md')),
+    vault:{getMarkdownFiles:forbidEnum,getFiles:forbidEnum,getAllLoadedFiles:forbidEnum,
       getAbstractFileByPath:p=>files.get(p),cachedRead:async f=>f.content,create:async(p,s)=>insert(p,s),
-      readBinary:async f=>f.content,createBinary:async(p,b)=>insert(p,b),createFolder:async p=>files.set(p,new TFolder()),
+      readBinary:async f=>f.content,createBinary:async(p,b)=>insert(p,b),
+      createFolder:async p=>{ensureParents(p); files.set(p,new TFolder(p));},
       trash:async()=>{throw new Error('use fileManager.trashFile instead of vault.trash');},modify:async(f,s)=>{f.content=s;}},
     fileManager:{trashFile:async f=>files.delete(f.path)},
     metadataCache:{getFileCache:f=>({frontmatter:f.fm}),getFirstLinkpathDest:name=>files.get(name)}
@@ -278,8 +297,17 @@ test('Obsidian store metadata, trashFile rollback, explicit folder save and exte
   assert.ok(manifest.description.endsWith('.'));
   assert.doesNotMatch(manifest.description,/obsidian/i);
   assert.match(manifest.description,/^[\x20-\x7e]+$/);
+  const combined=['model','insights','ui','import','gallery','main'].map(n=>fs.readFileSync('src/'+n+'.js','utf8')).join('\n');
+  assert.doesNotMatch(combined,/\b(?:getMarkdownFiles|getFiles|getAllLoadedFiles|getAllFolders|getRoot)\b/);
+  const workflow=fs.readFileSync('.github/workflows/release.yml','utf8');
+  assert.match(workflow,/actions\/attest-build-provenance@v2/);
+  assert.match(workflow,/attestations:\s*write/);
+  assert.match(workflow,/id-token:\s*write/);
 
   const m=setup();
+  m.insert('PrivateDiary/secret.md','secret',{type:'clothing',name:'不应被读取'});
+  m.insert('Closet/nested/shirt.md','',{type:'clothing',name:'白衬衫',category:'Top'});
+  assert.deepEqual([...m.plugin.items().map(i=>i.name)],['白衬衫']);
   let trashed=[];
   m.plugin.app.fileManager.trashFile=async f=>{trashed.push(f.path); m.files.delete(f.path);};
   const origCreate=m.plugin.app.vault.create;

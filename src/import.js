@@ -43,14 +43,14 @@ function importRecord(file, fm, body, fields = []) {
 }
 
 function sourceFiles(plugin, folder) {
-  return plugin.app.vault.getMarkdownFiles().filter(file =>
-    isWithin(file.path,folder) && !(isWithin(file.path,plugin.settings.folder) &&
+  return markdownInFolder(plugin.app.vault, folder).filter(file =>
+    !(isWithin(file.path,plugin.settings.folder) &&
     plugin.app.metadataCache.getFileCache(file)?.frontmatter?.type === 'clothing'));
 }
 
 function importSources(plugin) {
   const {vault,metadataCache} = plugin.app;
-  return new Set(vault.getMarkdownFiles().filter(file=>isWithin(file.path,plugin.settings.folder))
+  return new Set(markdownInFolder(vault, plugin.settings.folder)
     .map(file=>metadataCache.getFileCache(file)?.frontmatter?.wearmuseSource).filter(Boolean));
 }
 
@@ -112,26 +112,25 @@ class ImportModal extends Modal {
     this.modalEl.addClass('wearmuse-modal');
     this.titleEl.setText('批量导入衣柜');
     const root = this.contentEl;
-    root.createEl('p',{cls:'wm-help',text:'选择当前库中的旧衣柜文件夹，含子目录。导入会新建笔记并引用原图，保留源文件。'});
-    const folders = new Set();
-    for (const file of sourceFiles(this.plugin,'')) {
-      const parts = file.path.split('/');
-      parts.pop();
-      while (parts.length) { folders.add(parts.join('/')); parts.pop(); }
-    }
+    root.createEl('p',{cls:'wm-help',text:'填写当前库中的旧衣柜文件夹路径（含子目录）。导入会新建笔记并引用原图，保留源文件。'});
     const field = root.createEl('label',{cls:'wm-field',text:'来源文件夹'});
-    const select = dropdown(field,'来源文件夹',[['','请选择文件夹'],...[...folders].sort().map(f=>[f,f]),['/','整个库']],'',()=>{this.preview++; panel.empty();});
+    const input = field.createEl('input',{attr:{type:'text',placeholder:'例如 OldCloset 或 归档/衣柜','aria-label':'来源文件夹'}});
     const panel = root.createDiv({cls:'wm-import-results'});
     this.preview = 0;
+    input.oninput = () => { this.preview++; panel.empty(); };
     const scan = action(root,'预览单品','',async()=>{
-      if (!select.value) return new Notice('请先选择来源文件夹。');
+      const folder = validFolder(input.value);
+      if (!folder) return new Notice('请先填写有效的来源文件夹路径。');
+      if (!(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) {
+        return new Notice('未找到文件夹：' + folder);
+      }
       const id = ++this.preview;
       const active = () => id === this.preview;
       panel.empty();
-      scan.disabled = select.disabled = true;
+      scan.disabled = input.disabled = true;
       const status = panel.createEl('p',{cls:'wm-help',text:'正在读取衣柜笔记…'});
       try {
-        const {rows,skipped} = await previewImport(this.plugin,select.value === '/' ? '' : select.value,active);
+        const {rows,skipped} = await previewImport(this.plugin,folder,active);
         if (!active()) return;
         status.setText('找到 '+rows.filter(r=>r.item).length+' 件，跳过 '+skipped+' 篇已导入或未识别的笔记。');
         const choices = [];
@@ -159,7 +158,7 @@ class ImportModal extends Modal {
         const start = action(panel,'导入选中的单品','',async()=>{
           if (this.plugin.importing) return new Notice('另一个导入正在进行中。');
           this.plugin.importing = true;
-          select.disabled = scan.disabled = start.disabled = all.disabled = true;
+          input.disabled = scan.disabled = start.disabled = all.disabled = true;
           for (const c of choices) c.box.disabled = true;
           status.setText('正在导入，关闭窗口将停止后续导入。');
           try {
@@ -173,15 +172,18 @@ class ImportModal extends Modal {
           } catch(e) { status.setText(e.message); }
           finally {
             this.plugin.importing = false;
-            select.disabled = scan.disabled = false;
+            input.disabled = scan.disabled = false;
             this.plugin.scheduleIndex();
           }
         },'wm-primary wm-full');
         for (const c of choices) c.box.onchange = update;
         update();
       } catch(e) {status.setText(e.message);}
-      finally {scan.disabled = select.disabled = false;}
+      finally {scan.disabled = input.disabled = false;}
     },'wm-full wm-preview','预览单品');
+    input.onkeydown = e => {
+      if (!e.isComposing && e.key === 'Enter') { e.preventDefault(); scan.onclick(); }
+    };
   }
   onClose() {this.preview++; this.contentEl.empty();}
 }

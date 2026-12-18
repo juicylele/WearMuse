@@ -17,7 +17,7 @@ function require(){
 return {setIcon(el,name){el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="'+(icons[name]||icons.plus)+'"/></svg>'},
 Plugin:class{constructor(){this.app=mock}register(){}registerEvent(){}addCommand(){}addSettingTab(){}async loadData(){}registerView(_,f){this.builder=f}addRibbonIcon(){}},
 ItemView:class{constructor(){this.app=mock;this.contentEl=document.querySelector('#view')}},
-TFolder:class{},TFile:class{},PluginSettingTab:class{},Notice:class{constructor(t){window.lastNotice=t}},
+TFolder:class{get children(){return Object.values(files).filter(f=>f.path&&f.path.includes('/')&&f.path.slice(0,f.path.lastIndexOf('/'))===this.path)}},TFile:class{},PluginSettingTab:class{},Notice:class{constructor(t){window.lastNotice=t}},
 Modal:class{constructor(app){this.app=app;this.container=document.body.createDiv({cls:'modal-container'});this.modalEl=this.container.createDiv({cls:'modal'});const row=this.modalEl.createDiv({cls:'modal-header'});this.titleEl=row.createDiv({cls:'modal-title'});row.createEl('button',{text:'×'}).onclick=()=>this.close();this.contentEl=this.modalEl.createDiv({cls:'modal-content'})}open(){this.onOpen()}close(){this.onClose();this.container.remove()}},
 normalizePath:p=>p
 }}
@@ -28,13 +28,13 @@ let module={};
 const files={},writes={},metadata={};
 // This in-memory vault never accesses personal files.
 const mock={
- vault:{getMarkdownFiles:()=>Object.values(files).filter(f=>f.path.endsWith('.md')),getAbstractFileByPath:p=>files[p],
+ vault:{getAbstractFileByPath:p=>files[p],
  getResourcePath:f=>f.url,createFolder:async p=>files[p]=Object.assign(new TFolder(),{path:p}),
  readBinary:async f=>f.data,createBinary:async(p,b)=>files[p]=Object.assign(new TFile(),{path:p,stat:{size:b.byteLength},data:b,url:URL.createObjectURL(new Blob([b]))}),
  create:async(p,s)=>{writes[p]=s;return files[p]=Object.assign(new TFile(),{path:p,stat:{mtime:1,ctime:1}});},
  cachedRead:async f=>writes[f.path],process:async(f,fn)=>writes[f.path]=fn(writes[f.path]),modify:async(f,s)=>writes[f.path]=s},
  metadataCache:{getFileCache:f=>({frontmatter:metadata[f.path]}),getFirstLinkpathDest:p=>files[p]},
- fileManager:{processFrontMatter:async(f,cb)=>cb(metadata[f.path])}
+ fileManager:{processFrontMatter:async(f,cb)=>cb(metadata[f.path]),trashFile:async f=>{delete files[f.path];delete writes[f.path];}}
 };
 const check=(v,label)=>{if(!v)throw Error(label)};
 const qa={width:innerWidth,overflow:[]};
@@ -78,7 +78,7 @@ function monitor(label){
  $('.modal-header button').click();
  await vault.create('Old/summer.md','Type:: coat\nPrice:: 12\n图片:: ![[Closet/Images/example.png]]\n次数:: 5\n'); files['Old/summer.md'].basename='summer';
  $('.wm-import').click();
- $('.modal select').value='Old';await $('.wm-preview').onclick();monitor('preview');
+ $('.modal input').value='Old';await $('.wm-preview').onclick();monitor('preview');
  check($('.wm-import-list input').checked,'preview');
  await $('.wm-import-results button.wm-primary').onclick();
  check(writes['Closet/summer.md']?.includes('wearCount: 5'),'import');

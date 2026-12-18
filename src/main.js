@@ -20,12 +20,6 @@ async function storePhoto(plugin, name, photo) {
   return vault.createBinary(freePath(vault,plugin.settings.imageFolder,safeName(name),ext),await photo.arrayBuffer());
 }
 
-function validFolder(value) {
-  const v = String(value ?? '').trim().replace(/^\/+|\/+$/g,'');
-  if (!v || v.split('/').some(s => !s || s === '.' || s === '..' || s.startsWith('.')) || /[\\:*?"<>|\x00-\x1f]/.test(v)) return '';
-  return normalizePath(v);
-}
-
 class ClosetSettings extends PluginSettingTab {
   constructor(plugin) {super(plugin.app,plugin);this.plugin=plugin;}
   display() {
@@ -137,7 +131,7 @@ module.exports = class WearMuse extends Plugin {
     for (const view of this.statsViews || []) view.render();
   }
   items() {
-    return this.app.vault.getMarkdownFiles().filter(f => isWithin(f.path,this.settings.folder)).flatMap(file => {
+    return markdownInFolder(this.app.vault, this.settings.folder).flatMap(file => {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
       if (fm?.type !== 'clothing') return [];
       return [{file,path:file.path,name:stringValue(fm.name)||file.basename,category:stringValue(fm.category),color:stringValue(fm.color),season:stringValue(fm.season),style:stringValue(fm.style),image:stringValue(fm.image),notes:stringValue(fm.notes),attributes:readAttributes(fm,this.settings.fields),...readDetails(fm),...readWear(fm)}];

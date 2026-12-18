@@ -45,7 +45,7 @@ Click **`统计`** (*Stats*, bar-chart icon at the top) to see:
 
 ### 6. Import Existing Notes (Optional)
 
-Already tracking clothes in Obsidian with YAML or Dataview (`Key:: Value`)? Click the **upload arrow** in the header (`批量导入衣柜`), pick your old folder, preview recognized items, and import. WearMuse creates standardized notes in `Closet/` and references your existing images **without modifying your original notes**.
+Already tracking clothes in Obsidian with YAML or Dataview (`Key:: Value`)? Click the **upload arrow** in the header (`批量导入衣柜`), enter your old folder path (e.g. `OldCloset`), preview recognized items, and import. WearMuse creates standardized notes in `Closet/` and references your existing images **without modifying your original notes**.
 
 ### Privacy & Vault File Behavior
 
@@ -145,7 +145,7 @@ WearMuse 专门针对 AI 做了省流与隐私优化，不管你用**网页聊�
 
 1. 确保旧衣柜笔记和图片已经在当前 Vault 内。
 2. 点击衣柜顶部的 **⬆️ 向上箭头**（或执行命令 `WearMuse: 批量导入衣柜`）。
-3. 选择旧笔记所在的文件夹，点击 **`预览单品`**。插件会自动识别常见中英文 YAML 属性和 Dataview 行内字段，例如：
+3. 填写旧笔记所在的文件夹路径（例如 `OldCloset`），点击 **`预览单品`**。插件会自动识别常见中英文 YAML 属性和 Dataview 行内字段，例如：
    ```markdown
    图片:: ![[照片/羊毛开衫.jpg]]
    Type:: top

@@ -3,6 +3,24 @@ const VIEW = 'wearmuse-view';
 const DEFAULTS = {folder:'Closet', imageFolder:'Closet/Images', autoIndex:true};
 const isWithin = (path, folder) => !folder || path.startsWith(folder + '/');
 
+function validFolder(value) {
+  const v = String(value ?? '').trim().replace(/^\/+|\/+$/g,'');
+  if (!v || v.split('/').some(s => !s || s === '.' || s === '..' || s.startsWith('.')) || /[\\:*?"<>|\x00-\x1f]/.test(v)) return '';
+  return normalizePath(v);
+}
+
+function markdownInFolder(vault, folder) {
+  const path = validFolder(folder);
+  if (!path) return [];
+  const files = [];
+  const walk = node => {
+    if (node instanceof TFolder) for (const child of node.children || []) walk(child);
+    else if (node instanceof TFile && node.path.endsWith('.md')) files.push(node);
+  };
+  walk(vault.getAbstractFileByPath(path));
+  return files;
+}
+
 // Use the current pane and its owner document so pop-out windows work too.
 function action(parent, label, icon, handler, cls = '', text = '') {
   const el = parent.createEl('button', {
