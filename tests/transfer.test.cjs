@@ -6,10 +6,20 @@ const fs = require('node:fs');
 function setup() {
   class TFile {constructor(path) {this.path=path; this.basename=path.split('/').pop().split('.')[0];this.stat={mtime:1,ctime:1,size:1};}}
   class TFolder {}
-  const obsidian={TFile,TFolder,normalizePath:s=>s,Modal:class{},ItemView:class{},Plugin:class{},PluginSettingTab:class{},Notice:class{}};
+  class Setting {
+    constructor(parent) {this.parent=parent; parent?.items?.push(this);}
+    setName(name) {this.name=name; return this;}
+    setDesc(desc) {this.desc=desc; return this;}
+    addText(cb) {const t={setValue:v=>{this.value=v;return t;},setPlaceholder:()=>t,onChange:fn=>{this.onChange=fn;return t;}}; cb(t); return this;}
+    addButton(cb) {const b={setButtonText:s=>{this.buttonText=s;return b;},onClick:fn=>{this.onClick=fn;return b;}}; cb(b); return this;}
+    addToggle(cb) {const t={setValue:v=>{this.value=v;return t;},onChange:fn=>{this.onChange=fn;return t;}}; cb(t); return this;}
+  }
+  const obsidian={TFile,TFolder,normalizePath:s=>s,Modal:class{},ItemView:class{},Plugin:class{},
+    PluginSettingTab:class{constructor(app,plugin){this.app=app;this.plugin=plugin;this.containerEl={items:[],empty(){this.items=[];}}; }},
+    Setting,Notice:class{}};
   const source=['model','insights','ui','import','gallery','main'].map(n=>fs.readFileSync('src/'+n+'.js','utf8')).join('\n');
-  const api=vm.runInNewContext(source+'\n({Plugin:module.exports,compactClipboard,wardrobeStats,categoryIndex,importRecord,replaceCover,previewImport,importRows,readAttributes,patchDetails,toNote,makeContext,matches,galleryPlan,exportGallery,storePhoto})',
-    {require:()=>obsidian,module:{},Blob,URL});
+  const api=vm.runInNewContext(source+'\n({Plugin:module.exports,ClosetSettings,validFolder,compactClipboard,wardrobeStats,categoryIndex,importRecord,replaceCover,previewImport,importRows,readAttributes,patchDetails,toNote,makeContext,matches,galleryPlan,exportGallery,storePhoto})',
+    {require:()=>obsidian,module:{},Blob,URL,setTimeout,clearTimeout});
   const files=new Map([['Closet',new TFolder()]]);
   function insert(path,content,fm){
     if(files.has(path)) throw new Error('would overwrite '+path);
@@ -22,7 +32,8 @@ function setup() {
     vault:{getMarkdownFiles:()=>[...files.values()].filter(f=>f?.path?.endsWith('.md')),
       getAbstractFileByPath:p=>files.get(p),cachedRead:async f=>f.content,create:async(p,s)=>insert(p,s),
       readBinary:async f=>f.content,createBinary:async(p,b)=>insert(p,b),createFolder:async p=>files.set(p,new TFolder()),
-      trash:async f=>files.delete(f.path),modify:async(f,s)=>{f.content=s;}},
+      trash:async()=>{throw new Error('use fileManager.trashFile instead of vault.trash');},modify:async(f,s)=>{f.content=s;}},
+    fileManager:{trashFile:async f=>files.delete(f.path)},
     metadataCache:{getFileCache:f=>({frontmatter:f.fm}),getFirstLinkpathDest:name=>files.get(name)}
   };
   return {...api,plugin,files,insert};
@@ -253,4 +264,58 @@ test('gallery and plain export only include a selected subset',async()=>{
   const result=await exportGallery(plugin,doc,()=>{},chosen);
   const output=JSON.parse(files.get(result.dir+'/wearmuse.json').content);
   assert.deepEqual(output.items.map(i=>i.name),['A']);
+});
+
+test('Obsidian store metadata, trashFile rollback, explicit folder save and external settings sync',async()=>{
+  const manifest=JSON.parse(fs.readFileSync('manifest.json','utf8'));
+  const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
+  const versions=JSON.parse(fs.readFileSync('versions.json','utf8'));
+  assert.match(manifest.id,/^[a-z0-9-]+$/);
+  assert.doesNotMatch(manifest.id,/obsidian|plugin$/i);
+  assert.equal(manifest.version,pkg.version);
+  assert.equal(versions[manifest.version],manifest.minAppVersion);
+  assert.ok(manifest.description.length>0 && manifest.description.length<=250);
+  assert.ok(manifest.description.endsWith('.'));
+  assert.doesNotMatch(manifest.description,/obsidian/i);
+  assert.match(manifest.description,/^[\x20-\x7e]+$/);
+
+  const m=setup();
+  let trashed=[];
+  m.plugin.app.fileManager.trashFile=async f=>{trashed.push(f.path); m.files.delete(f.path);};
+  const origCreate=m.plugin.app.vault.create;
+  m.plugin.app.vault.create=async()=>{throw new Error('disk full');};
+  await assert.rejects(m.plugin.createItem({name:'风衣',category:'Outerwear'},
+    {type:'image/jpeg',size:12,arrayBuffer:async()=>'bytes'}),/disk full/);
+  assert.deepEqual(trashed,['Closet/Images/风衣.jpg']);
+  assert.equal(m.files.has('Closet/Images/风衣.jpg'),false);
+  m.plugin.app.vault.create=origCreate;
+
+  let saves=0, refreshes=0, schedules=0;
+  let disk={folder:'Wardrobe',imageFolder:'../bad',autoIndex:false,categories:['帽子']};
+  m.plugin.saveData=async()=>{saves++;};
+  m.plugin.loadData=async()=>disk;
+  m.plugin.refresh=()=>{refreshes++;};
+  m.plugin.scheduleIndex=()=>{schedules++;};
+
+  const tab=new m.ClosetSettings(m.plugin);
+  tab.display();
+  const folderSetting=tab.containerEl.items[0];
+  folderSetting.onChange('Wa');
+  assert.equal(saves,0);
+  assert.equal(m.plugin.settings.folder,'Closet');
+  folderSetting.onChange('.obsidian/plugins');
+  await folderSetting.onClick();
+  assert.equal(saves,0);
+  assert.equal(m.plugin.settings.folder,'Closet');
+  folderSetting.onChange('  My Closet/ ');
+  await folderSetting.onClick();
+  assert.equal(saves,1);
+  assert.equal(m.plugin.settings.folder,'My Closet');
+
+  await m.plugin.onExternalSettingsChange();
+  assert.equal(m.plugin.settings.folder,'Wardrobe');
+  assert.equal(m.plugin.settings.imageFolder,'Closet/Images');
+  assert.equal(m.plugin.settings.autoIndex,false);
+  assert.deepEqual(m.plugin.settings.categories,['帽子']);
+  assert.ok(refreshes>=2 && schedules>=2);
 });

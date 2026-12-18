@@ -565,7 +565,7 @@ class AddModal extends Modal {
               });
             } catch (e) {
               if (created) {
-                try { await this.app.vault.trash(created,false); }
+                try { await this.app.fileManager.trashFile(created); }
                 catch { new Notice('新照片未关联，请检查 ' + created.path); }
               }
               throw e;

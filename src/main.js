@@ -20,16 +20,30 @@ async function storePhoto(plugin, name, photo) {
   return vault.createBinary(freePath(vault,plugin.settings.imageFolder,safeName(name),ext),await photo.arrayBuffer());
 }
 
+function validFolder(value) {
+  const v = String(value ?? '').trim().replace(/^\/+|\/+$/g,'');
+  if (!v || v.split('/').some(s => !s || s === '.' || s === '..' || s.startsWith('.')) || /[\\:*?"<>|\x00-\x1f]/.test(v)) return '';
+  return normalizePath(v);
+}
+
 class ClosetSettings extends PluginSettingTab {
   constructor(plugin) {super(plugin.app,plugin);this.plugin=plugin;}
   display() {
     this.containerEl.empty();
     for (const [key,label] of [['folder','衣柜目录'],['imageFolder','图片目录']]) {
-      new Setting(this.containerEl).setName(label).setDesc('填写相对于当前仓库的路径。修改路径不会移动已有文件。').addText(t => t.setValue(this.plugin.settings[key]).onChange(async value => {
-        const v = value.trim().replace(/^\/+|\/+$/g,'');
-        if (!v || v.split('/').some(s => !s || s === '.' || s === '..' || s.startsWith('.')) || /[\\:*?"<>|\x00-\x1f]/.test(v)) return;
-        this.plugin.settings[key] = normalizePath(v); await this.plugin.saveData(this.plugin.settings); this.plugin.refresh(); this.plugin.scheduleIndex();
-      }));
+      let raw = this.plugin.settings[key];
+      new Setting(this.containerEl).setName(label)
+        .setDesc('填写相对于当前仓库的路径。修改路径不会移动已有文件。')
+        .addText(t => t.setValue(raw).onChange(value => { raw = value; }))
+        .addButton(b => b.setButtonText('保存').onClick(async () => {
+          const v = validFolder(raw);
+          if (!v) return new Notice('请填写有效的仓库相对路径');
+          this.plugin.settings[key] = v;
+          await this.plugin.saveData(this.plugin.settings);
+          this.plugin.refresh();
+          this.plugin.scheduleIndex();
+          new Notice(label + '已保存');
+        }));
     }
     for (const [key,label,example] of [['categories','自定义分类','包袋、首饰'],['fields','自定义属性','品牌、尺码、购买渠道']]) {
       let raw = (this.plugin.settings[key] || []).join('、');
@@ -59,8 +73,25 @@ class ClosetSettings extends PluginSettingTab {
   }
 }
 module.exports = class WearMuse extends Plugin {
+  async loadSettings() {
+    const raw = Object.assign({}, DEFAULTS, await this.loadData());
+    this.settings = {
+      ...raw,
+      folder: validFolder(raw.folder) || DEFAULTS.folder,
+      imageFolder: validFolder(raw.imageFolder) || DEFAULTS.imageFolder,
+      categories: Array.isArray(raw.categories) ? raw.categories : [],
+      fields: Array.isArray(raw.fields) ? raw.fields : [],
+      autoIndex: raw.autoIndex !== false
+    };
+  }
+  async onExternalSettingsChange() {
+    await this.loadSettings();
+    if (this.settings.autoIndex === false) clearTimeout(this.indexTimer);
+    this.refresh();
+    this.scheduleIndex();
+  }
   async onload() {
-    this.settings = Object.assign({},DEFAULTS,await this.loadData());
+    await this.loadSettings();
     this.indexQueue = Promise.resolve();
     this.registerView(VIEW,leaf => new ClosetView(leaf,this));
     this.addRibbonIcon('shirt','打开衣柜',() => this.openView());
@@ -122,7 +153,7 @@ module.exports = class WearMuse extends Plugin {
         data.image = createdPhoto.path;
       }
       await vault.create(freePath(vault,this.settings.folder,safeName(data.name),'md'),toNote(data));
-    } catch(e) {if(createdPhoto) {try {await vault.trash(createdPhoto,false);} catch {new Notice('图片目录中有一张未关联的图片。');}} throw e;}
+    } catch(e) {if(createdPhoto) {try {await this.app.fileManager.trashFile(createdPhoto);} catch {new Notice('图片目录中有一张未关联的图片。');}} throw e;}
   }
   syncIndex(notify = false) {
     // Queue requests so a slow write cannot overwrite a later edit.
@@ -182,7 +213,7 @@ module.exports = class WearMuse extends Plugin {
         cache.delete(path);
         const prev=await read(path);
         if (prev.data?.schema==='wearmuse/category-v2' && prev.data.category===entry.category) {
-          await vault.trash(prev.file,false);
+          await this.app.fileManager.trashFile(prev.file);
         }
       }
     }

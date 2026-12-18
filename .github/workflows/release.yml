@@ -1,0 +1,55 @@
+name: Release Obsidian Plugin
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify tag matches manifest.json and versions.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const tag = process.env.TAG;
+            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const versions = JSON.parse(fs.readFileSync("versions.json", "utf8"));
+            if (!/^\d+\.\d+\.\d+$/.test(tag)) {
+              throw new Error(`Release tag must not have a prefix (got "${tag}")`);
+            }
+            if (manifest.version !== tag || pkg.version !== tag) {
+              throw new Error(`Tag ${tag} does not match manifest (${manifest.version}) or package (${pkg.version})`);
+            }
+            if (versions[tag] !== manifest.minAppVersion) {
+              throw new Error(`versions.json[${tag}] (${versions[tag]}) must match minAppVersion (${manifest.minAppVersion})`);
+            }
+          '
+
+      - name: Test and build plugin
+        run: npm run check
+
+      - name: Create GitHub Release with Obsidian assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" \
+            main.js manifest.json styles.css \
+            --title "$TAG" \
+            --generate-notes
